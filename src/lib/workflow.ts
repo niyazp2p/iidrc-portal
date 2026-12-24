@@ -22,7 +22,7 @@ export const STAGE_CATALOG_META: Record<number, StageCatalogMeta> = {
   1: {
     stageNo: 1,
     milestoneCode: "ALLOCATION_UPLOAD",
-    title: "Allocation & Upload",
+    title: "Case Allocation & Upload",
     description: "Assign case coordinator and upload the base loan agreement.",
     slaDays: 3,
     requiredDocType: "LOAN_AGREEMENT",
@@ -40,7 +40,7 @@ export const STAGE_CATALOG_META: Record<number, StageCatalogMeta> = {
   3: {
     stageNo: 3,
     milestoneCode: "COMMENCEMENT",
-    title: "Commencement",
+    title: "Commencement Of Arbitration Proceedings",
     description: "Record formal commencement memo for the dispute dossier.",
     slaDays: 3,
     requiredDocType: "COMMENCEMENT_MEMO",
@@ -49,7 +49,7 @@ export const STAGE_CATALOG_META: Record<number, StageCatalogMeta> = {
   4: {
     stageNo: 4,
     milestoneCode: "ARBITRATOR_SEC_12",
-    title: "Arbitrator & Sec 12(1)",
+    title: "Appointment of Arbitrator",
     description: "Appoint neutral and record signed impartiality declaration.",
     slaDays: 7,
     requiredDocType: "SEC_12_DECL",
@@ -59,7 +59,7 @@ export const STAGE_CATALOG_META: Record<number, StageCatalogMeta> = {
   5: {
     stageNo: 5,
     milestoneCode: "TRIBUNAL_PO1",
-    title: "Tribunal & PO1",
+    title: "Constitution of Tribunal",
     description: "Issue Procedural Order No. 1 setting schedule and rules.",
     slaDays: 7,
     requiredDocType: "PO1",
@@ -92,7 +92,7 @@ export const STAGE_CATALOG_META: Record<number, StageCatalogMeta> = {
   8: {
     stageNo: 8,
     milestoneCode: "INTERIM_RELIEF_SEC_17",
-    title: "Interim Relief (Sec 17)",
+    title: "Interim Relief Application",
     description: "Optional stage for interim relief applications or skip with reason.",
     slaDays: 10,
     requiredDocType: null,
@@ -104,7 +104,7 @@ export const STAGE_CATALOG_META: Record<number, StageCatalogMeta> = {
   9: {
     stageNo: 9,
     milestoneCode: "HEARING_COORDINATION",
-    title: "Hearing Coordination",
+    title: "Hearings",
     description: "Schedule and conduct online hearings with both parties.",
     slaDays: 14,
     requiredDocType: null,
