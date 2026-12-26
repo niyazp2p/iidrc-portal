@@ -8,6 +8,7 @@ import {
 import { caseImportsApi } from "@/lib/api/caseImports";
 import type {
   CaseImportBatchListParams,
+  CaseImportBatchStatus,
   CaseImportRowStatus,
   RowPdfMatchStatus,
 } from "@/types/caseImports";
@@ -19,10 +20,19 @@ export interface ImportRowListParams {
   offset: number;
 }
 
+export interface MyBulkRequestListParams {
+  status?: CaseImportBatchStatus;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
 export const importKeys = {
   all: ["case-imports"] as const,
   batches: (params: CaseImportBatchListParams) =>
     [...importKeys.all, "batches", params] as const,
+  myRequests: (params: MyBulkRequestListParams) =>
+    [...importKeys.all, "my-requests", params] as const,
   archived: (params: { limit: number; offset: number }) =>
     [...importKeys.all, "archived", params] as const,
   batch: (batchId: string) => [...importKeys.all, "batch", batchId] as const,
@@ -30,6 +40,8 @@ export const importKeys = {
     [...importKeys.all, "rows", batchId, params] as const,
   zipReport: (batchId: string) =>
     [...importKeys.all, "zip-report", batchId] as const,
+  messages: (batchId: string) =>
+    [...importKeys.all, "messages", batchId] as const,
 };
 
 export function useImportBatches(
@@ -39,6 +51,18 @@ export function useImportBatches(
   return useQuery({
     queryKey: importKeys.batches(params),
     queryFn: () => caseImportsApi.listBatches(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useMyBulkRequests(
+  params: MyBulkRequestListParams = {},
+  enabled = true
+) {
+  return useQuery({
+    queryKey: importKeys.myRequests(params),
+    queryFn: () => caseImportsApi.listMyRequests(params),
     enabled,
     placeholderData: keepPreviousData,
   });
@@ -85,6 +109,14 @@ export function useZipReport(batchId: string, enabled = true) {
   });
 }
 
+export function useBatchMessages(batchId: string, enabled = true) {
+  return useQuery({
+    queryKey: importKeys.messages(batchId),
+    queryFn: () => caseImportsApi.listMessages(batchId),
+    enabled: Boolean(enabled && batchId),
+  });
+}
+
 export function useInvalidateImports() {
   const qc = useQueryClient();
   return (batchId?: string) => {
@@ -92,6 +124,7 @@ export function useInvalidateImports() {
     if (batchId) {
       void qc.invalidateQueries({ queryKey: importKeys.batch(batchId) });
       void qc.invalidateQueries({ queryKey: importKeys.zipReport(batchId) });
+      void qc.invalidateQueries({ queryKey: importKeys.messages(batchId) });
     }
   };
 }

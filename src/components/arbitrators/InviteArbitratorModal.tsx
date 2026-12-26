@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Search } from "lucide-react";
+import {
+  Check,
+  MapPin,
+  RotateCcw,
+  Search,
+  UserCheck,
+  X,
+} from "lucide-react";
 import {
   AlertBanner,
   Badge,
@@ -31,6 +38,12 @@ export interface InviteArbitratorModalProps {
   defaultExpertise?: string | null;
   onClose: () => void;
   onInvited?: (assignment: ArbitratorAssignmentResponse) => void;
+}
+
+function getShortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 2) return fullName.trim();
+  return `${parts[0]} ${parts[parts.length - 1]}`;
 }
 
 export function InviteArbitratorModal({
@@ -95,6 +108,7 @@ export function InviteArbitratorModal({
     isLoading: arbLoading,
     isFetching: arbFetching,
     error: arbError,
+    refetch: refetchArbs,
   } = useArbitratorsList(
     {
       search: debouncedSearch || undefined,
@@ -108,6 +122,8 @@ export function InviteArbitratorModal({
   );
 
   const arbitrators = arbList?.items ?? [];
+  const totalArbs = arbList?.total ?? arbitrators.length;
+  const hasFilters = Boolean(searchInput.trim() || expertiseFilter);
 
   function handleSelectArbitrator(arb: ArbitratorItem) {
     setArbitratorId(arb.user_id);
@@ -116,7 +132,6 @@ export function InviteArbitratorModal({
       setFieldErrors((prev) => ({ ...prev, arbitratorId: "" }));
     }
 
-    // Prefer the active expertise filter or panelist's first recorded tag
     const preferredTag =
       (expertiseFilter && arb.expertise_tags.includes(expertiseFilter)
         ? expertiseFilter
@@ -126,12 +141,24 @@ export function InviteArbitratorModal({
     setExpertiseMatched(preferredTag.slice(0, 100));
   }
 
+  function handleClearSelection() {
+    setSelectedArbitrator(null);
+    setArbitratorId("");
+    setFieldErrors((prev) => ({ ...prev, arbitratorId: "" }));
+  }
+
+  function handleResetFilters() {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setExpertiseFilter("");
+  }
+
   async function handleSubmit() {
     const errs: Record<string, string> = {};
     if (!isValidUuid(arbitratorId)) {
       errs.arbitratorId = manualMode
-        ? "Enter a valid arbitrator user UUID."
-        : "Select an empanelled arbitrator from the list.";
+        ? "Please enter a valid arbitrator account ID."
+        : "Please choose an arbitrator from the panel directory.";
     }
     if (expertiseMatched.trim().length > 100) {
       errs.expertiseMatched = "Keep expertise matched within 100 characters.";
@@ -158,12 +185,20 @@ export function InviteArbitratorModal({
     }
   }
 
+  const suggestedTags = selectedArbitrator?.expertise_tags.length
+    ? selectedArbitrator.expertise_tags
+    : [];
+
+  const submitLabel = selectedArbitrator
+    ? `Invite ${getShortName(selectedArbitrator.full_name)}`
+    : "Send invitation";
+
   return (
     <Modal
       open={open}
       onClose={status === "loading" ? () => {} : onClose}
       title="Invite arbitrator"
-      subtitle="Send an invitation to an empanelled neutral. They must sign a Section 12(1) declaration before the Case Vault unlocks."
+      subtitle="Choose an empanelled neutral for this case. Full Case Vault access stays locked until they sign their Section 12(1) declaration."
       size="lg"
       footer={
         <>
@@ -178,11 +213,12 @@ export function InviteArbitratorModal({
           <Button
             size="sm"
             status={status}
-            loadingText="Sending invite..."
-            successText="Invited"
+            disabled={!arbitratorId.trim()}
+            loadingText="Sending invite…"
+            successText="Invitation sent"
             onClick={() => void handleSubmit()}
           >
-            Send invitation
+            {submitLabel}
           </Button>
         </>
       }
@@ -201,37 +237,110 @@ export function InviteArbitratorModal({
           />
         )}
 
-        {!manualMode && canBrowseArbitrators ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink">
-                Select arbitrator <span className="text-gold">*</span>
+        {/* 1. Arbitrator Selection */}
+        {selectedArbitrator && !manualMode ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-ink">
+                Selected arbitrator
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setManualMode(true);
-                  setFieldErrors((prev) => ({ ...prev, arbitratorId: "" }));
-                }}
-                className="text-[11px] font-medium text-ink-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink cursor-pointer"
+                disabled={status !== "idle"}
+                onClick={handleClearSelection}
+                className="text-xs font-medium text-gold-hover underline decoration-gold/50 underline-offset-4 transition-colors hover:text-ink disabled:opacity-50 cursor-pointer"
               >
-                Enter UUID manually
+                Change arbitrator
               </button>
             </div>
 
+            <div className="flex items-start gap-3.5 rounded-2xl border border-gold/45 bg-gold-soft/45 p-4">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111214] text-xs font-semibold text-white">
+                {getInitials(selectedArbitrator.full_name)}
+              </span>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {selectedArbitrator.full_name}
+                  </p>
+                  {selectedArbitrator.staff_code && (
+                    <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
+                      {selectedArbitrator.staff_code}
+                    </span>
+                  )}
+                  <EmpanelmentBadge status={selectedArbitrator.empanelment_status} />
+                </div>
+
+                <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-ink-muted">
+                  {(selectedArbitrator.city || selectedArbitrator.state) && (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin strokeWidth={1.6} className="h-3 w-3" />
+                      {[selectedArbitrator.city, selectedArbitrator.state]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
+                  )}
+                  {selectedArbitrator.years_experience !== null &&
+                    selectedArbitrator.years_experience !== undefined && (
+                      <span>{selectedArbitrator.years_experience} yrs exp</span>
+                    )}
+                  <span>Max {selectedArbitrator.max_active_cases} active cases</span>
+                </p>
+              </div>
+
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gold text-white">
+                <UserCheck strokeWidth={2} className="h-3.5 w-3.5" />
+              </span>
+            </div>
+
+            {selectedArbitrator.user_status !== "ACTIVE" && (
+              <AlertBanner
+                variant="warning"
+                message={`${selectedArbitrator.full_name}'s login account is currently ${selectedArbitrator.user_status}. Confirm their account status before expecting a response.`}
+              />
+            )}
+          </div>
+        ) : !manualMode && canBrowseArbitrators ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-ink">
+                Choose from active panel <span className="text-gold">*</span>
+              </span>
+              {!arbLoading && !arbError && (
+                <span className="tabular-nums text-[11px] text-ink-muted">
+                  {totalArbs} {totalArbs === 1 ? "arbitrator" : "arbitrators"}
+                </span>
+              )}
+            </div>
+
+            {/* Search input */}
             <div className="relative">
               <Search
-                strokeWidth={1.5}
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                strokeWidth={1.6}
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
               />
               <input
-                type="search"
+                type="text"
                 value={searchInput}
                 disabled={status !== "idle"}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search by name, panel ID, Bar No., or city"
-                className="h-10 w-full rounded-xl border border-border bg-canvas pl-8.5 pr-3 text-xs text-ink placeholder:text-ink-muted/60 outline-none transition focus:border-gold focus:bg-surface"
+                placeholder="Search by name, panel code (e.g. IIDRC-ARB), or city…"
+                className="h-10.5 w-full rounded-xl border border-border bg-canvas pl-10 pr-9 text-xs font-medium text-ink placeholder:font-normal placeholder:text-ink-muted/65 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15"
               />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedSearch("");
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-border/60 hover:text-ink cursor-pointer"
+                >
+                  <X strokeWidth={1.75} className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             {/* Expertise tag filter pills */}
@@ -240,10 +349,10 @@ export function InviteArbitratorModal({
                 type="button"
                 onClick={() => setExpertiseFilter("")}
                 className={cn(
-                  "rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors cursor-pointer",
+                  "rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer",
                   expertiseFilter === ""
-                    ? "border-gold/40 bg-gold-soft text-ink"
-                    : "border-border bg-surface text-ink-muted hover:text-ink"
+                    ? "border-gold/50 bg-gold-soft text-ink"
+                    : "border-border bg-surface text-ink-muted hover:border-ink/25 hover:text-ink"
                 )}
               >
                 All expertise
@@ -256,10 +365,10 @@ export function InviteArbitratorModal({
                     type="button"
                     onClick={() => setExpertiseFilter(active ? "" : tag)}
                     className={cn(
-                      "rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors cursor-pointer",
+                      "rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer",
                       active
-                        ? "border-gold/40 bg-gold-soft text-ink"
-                        : "border-border bg-surface text-ink-muted hover:text-ink"
+                        ? "border-gold/50 bg-gold-soft text-ink"
+                        : "border-border bg-surface text-ink-muted hover:border-ink/25 hover:text-ink"
                     )}
                   >
                     {tag}
@@ -272,7 +381,7 @@ export function InviteArbitratorModal({
             <div
               data-lenis-prevent
               className={cn(
-                "max-h-[240px] divide-y divide-border/80 overflow-y-auto rounded-xl border bg-canvas/40 transition-opacity",
+                "max-h-[250px] divide-y divide-border/80 overflow-y-auto rounded-xl border bg-canvas/40 transition-opacity",
                 fieldErrors.arbitratorId ? "border-red-300" : "border-border",
                 arbFetching && "opacity-75"
               )}
@@ -281,16 +390,46 @@ export function InviteArbitratorModal({
                 <div className="space-y-2 p-3">
                   <Skeleton className="h-14 w-full rounded-lg" />
                   <Skeleton className="h-14 w-full rounded-lg" />
+                  <Skeleton className="h-14 w-full rounded-lg" />
                 </div>
               ) : arbError ? (
-                <div className="p-4 text-center text-xs text-ink-muted">
-                  Could not load panel directory. Switch to manual UUID entry.
+                <div className="space-y-2.5 p-5 text-center text-xs text-ink-muted">
+                  <p>Could not load the panel directory right now.</p>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void refetchArbs()}
+                      className="inline-flex items-center gap-1 font-semibold text-ink underline underline-offset-4 hover:text-gold-hover cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualMode(true)}
+                      className="font-medium text-ink-muted underline underline-offset-4 hover:text-ink cursor-pointer"
+                    >
+                      Enter ID manually
+                    </button>
+                  </div>
                 </div>
               ) : arbitrators.length === 0 ? (
-                <div className="p-5 text-center text-xs text-ink-muted">
-                  {expertiseFilter || debouncedSearch
-                    ? "No active empanelled arbitrators match this filter."
-                    : "No active empanelled arbitrators found yet."}
+                <div className="space-y-2 p-6 text-center text-xs text-ink-muted">
+                  <p>
+                    {hasFilters
+                      ? "No active arbitrators match your search or filter."
+                      : "No active empanelled arbitrators found yet."}
+                  </p>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="inline-flex items-center gap-1 font-semibold text-gold-hover underline underline-offset-4 hover:text-ink cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset filters
+                    </button>
+                  )}
                 </div>
               ) : (
                 arbitrators.map((arb) => {
@@ -301,7 +440,7 @@ export function InviteArbitratorModal({
                     arb.years_experience !== undefined
                       ? `${arb.years_experience} yrs exp`
                       : null,
-                    `Cap ${arb.max_active_cases}`,
+                    `Max ${arb.max_active_cases}`,
                   ].filter(Boolean);
 
                   return (
@@ -316,13 +455,13 @@ export function InviteArbitratorModal({
                       )}
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-3">
-                        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111214] text-[10px] font-semibold text-[#F5F4F0]">
+                        <span className="mt-0.5 flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[#111214] text-[10.5px] font-semibold text-white">
                           {getInitials(arb.full_name)}
                         </span>
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-medium text-ink">
+                            <span className="truncate font-semibold text-ink">
                               {arb.full_name}
                             </span>
                             {arb.staff_code && (
@@ -341,14 +480,14 @@ export function InviteArbitratorModal({
 
                           {arb.expertise_tags.length > 0 && (
                             <div className="mt-1.5 flex flex-wrap gap-1">
-                              {arb.expertise_tags.slice(0, 3).map((tag) => (
+                              {arb.expertise_tags.slice(0, 4).map((tag) => (
                                 <Badge key={tag} variant="neutral" size="sm">
                                   {tag}
                                 </Badge>
                               ))}
-                              {arb.expertise_tags.length > 3 && (
+                              {arb.expertise_tags.length > 4 && (
                                 <Badge variant="neutral" size="sm">
-                                  +{arb.expertise_tags.length - 3}
+                                  +{arb.expertise_tags.length - 4}
                                 </Badge>
                               )}
                             </div>
@@ -358,13 +497,13 @@ export function InviteArbitratorModal({
 
                       <span
                         className={cn(
-                          "mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                          "mt-1.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors",
                           selected
                             ? "border-gold bg-gold text-white"
                             : "border-border bg-surface text-transparent"
                         )}
                       >
-                        <Check strokeWidth={2.2} className="h-2.5 w-2.5" />
+                        <Check strokeWidth={2.4} className="h-2.5 w-2.5" />
                       </span>
                     </button>
                   );
@@ -377,36 +516,33 @@ export function InviteArbitratorModal({
                 {fieldErrors.arbitratorId}
               </p>
             )}
-
-            {selectedArbitrator &&
-              selectedArbitrator.user_status !== "ACTIVE" && (
-                <AlertBanner
-                  variant="warning"
-                  message={`${selectedArbitrator.full_name}'s login account is currently ${selectedArbitrator.user_status}. Confirm account status before expecting a response.`}
-                />
-              )}
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-3">
+            {!canBrowseArbitrators && (
+              <AlertBanner
+                variant="info"
+                message="Your role cannot browse the arbitrator directory. Paste the arbitrator's account ID below, or ask an Admin to grant directory access."
+              />
+            )}
             {canBrowseArbitrators && (
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => setManualMode(false)}
-                  className="text-[11px] font-medium text-gold-hover underline decoration-gold/60 underline-offset-4 cursor-pointer"
+                  className="text-xs font-medium text-gold-hover underline decoration-gold/60 underline-offset-4 cursor-pointer"
                 >
-                  Browse active panel
+                  Back to panel directory
                 </button>
               </div>
             )}
             <Input
-              label="Arbitrator user ID"
+              label="Arbitrator account ID"
               required
-              placeholder="Paste arbitrator account UUID (users.id)"
+              placeholder="Paste the arbitrator's account ID"
               value={arbitratorId}
               error={fieldErrors.arbitratorId}
               disabled={status !== "idle"}
-              hint="Use the arbitrator's account UUID (users.id), not profile_id."
               className="font-mono text-xs"
               onChange={(e) => {
                 setArbitratorId(e.target.value);
@@ -418,16 +554,46 @@ export function InviteArbitratorModal({
           </div>
         )}
 
-        <Input
-          label="Expertise matched (optional)"
-          maxLength={100}
-          placeholder="e.g., NBFC Loans"
-          value={expertiseMatched}
-          error={fieldErrors.expertiseMatched}
-          disabled={status !== "idle"}
-          onChange={(e) => setExpertiseMatched(e.target.value)}
-        />
+        {/* 2. Expertise Matched */}
+        <div className="space-y-2">
+          <Input
+            label="Primary expertise matched (optional)"
+            maxLength={100}
+            placeholder="e.g., NBFC Loans"
+            value={expertiseMatched}
+            error={fieldErrors.expertiseMatched}
+            disabled={status !== "idle"}
+            onChange={(e) => setExpertiseMatched(e.target.value)}
+          />
+          {suggestedTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10.5px] font-medium text-ink-muted">
+                Quick pick:
+              </span>
+              {suggestedTags.map((tag) => {
+                const active = expertiseMatched === tag;
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    disabled={status !== "idle"}
+                    onClick={() => setExpertiseMatched(tag.slice(0, 100))}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer",
+                      active
+                        ? "border-gold/50 bg-gold-soft text-ink"
+                        : "border-border bg-canvas text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
+        {/* 3. Invitation Note */}
         <div>
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <label htmlFor="invite-arb-reason" className="font-medium text-ink">
@@ -444,8 +610,8 @@ export function InviteArbitratorModal({
             value={reason}
             disabled={status !== "idle"}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Brief note explaining selection rationale or conflict check reminder..."
-            className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/55 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60"
+            placeholder="Brief note explaining selection rationale or conflict check reminder…"
+            className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60"
           />
         </div>
       </div>

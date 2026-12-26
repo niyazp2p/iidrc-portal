@@ -12,6 +12,7 @@ export type CaseImportBatchStatus =
   | "VALIDATED"
   | "HAS_ERRORS"
   | "UNDER_REVIEW"
+  | "READY_FOR_REVIEW"
   | "CHANGES_REQUESTED"
   | "REJECTED"
   | "CONFIRMING"
@@ -41,13 +42,7 @@ export type BulkZipArtifactStatus =
   | "UPLOADED"
   | "FAILED";
 
-export type BulkZipDocType =
-  | "LOAN_AGREEMENT"
-  | "STATEMENT_OF_ACCOUNT"
-  | "KYC"
-  | "NOTICE"
-  | "EVIDENCE"
-  | "OTHER";
+export type BulkZipDocType = "LOAN_AGREEMENT" | "SOA" | "KYC" | "OTHER";
 
 export type NoticeChannel = "EMAIL" | "SMS" | "WHATSAPP";
 
@@ -85,6 +80,11 @@ export interface OrgBulkRequestResubmitResponse {
   message: string;
 }
 
+export interface BatchAssignManagerRequest {
+  case_manager_id: string;
+  reason: string;
+}
+
 export interface ImportBatchSummary {
   id: string;
   batch_code: string;
@@ -96,6 +96,10 @@ export interface ImportBatchSummary {
   folder_name?: string | null;
   uploaded_by_id: string;
   uploaded_by_name?: string | null;
+  assigned_case_manager_id?: string | null;
+  assigned_case_manager_name?: string | null;
+  assigned_by_id?: string | null;
+  assigned_at?: string | null;
   source_type?: CaseImportSourceType;
   file_name: string;
   file_format: CaseImportFileFormat;
@@ -133,6 +137,7 @@ export interface ImportBatchListParams {
   status?: CaseImportBatchStatus;
   client_org_id?: string;
   folder_id?: string;
+  unassigned_only?: boolean;
   search?: string;
   limit?: number;
   offset?: number;
@@ -233,8 +238,12 @@ export interface ZipUploadQueuedResponse {
 export interface ZipArtifactItem {
   id: string;
   entry_name: string;
+  relative_folder?: string | null;
   original_filename?: string;
   doc_type?: BulkZipDocType;
+  detected_doc_type?: BulkZipDocType;
+  doc_type_label?: string | null;
+  pdf_text_verified?: boolean;
   mime_type?: string;
   matched_loan_id: string | null;
   matched_row_id?: string | null;
@@ -260,6 +269,7 @@ export interface ZipReportResponse {
 export interface ArtifactPreviewResponse {
   artifact_id: string;
   original_filename: string;
+  doc_type_label?: string | null;
   mime_type: string;
   sha256_hash: string | null;
   preview_url: string;

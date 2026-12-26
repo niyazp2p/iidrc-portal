@@ -1,9 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Check, CheckCircle2, Copy } from "lucide-react";
+import {
+  ArrowRight,
+  Award,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  KeyRound,
+  Scale,
+  Tags,
+  UserRound,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertBanner,
@@ -19,6 +30,8 @@ import { useInvalidatePlatformUsers } from "@/hooks/usePlatformUsers";
 import { platformUsersApi } from "@/lib/api/platformUsers";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
 import { PHONE_REGEX } from "@/lib/cases";
+import { EASE_SLEEK } from "@/lib/motion";
+import { getInitials } from "@/lib/navigation";
 import {
   ARBITRATOR_EXPERTISE_PRESETS,
   ARBITRATOR_LANGUAGE_PRESETS,
@@ -26,7 +39,7 @@ import {
   EMPANELMENT_STATUS_OPTIONS,
   sameStringList,
 } from "@/lib/platformUsers";
-import { EASE_SLEEK } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { passwordSchema } from "@/lib/validators";
 import type {
   ArbitratorCreateRequest,
@@ -36,19 +49,55 @@ import type {
   EmpanelmentStatus,
 } from "@/types/platformUsers";
 import { ChipListInput } from "./ChipListInput";
+import { EmpanelmentBadge } from "./EmpanelmentBadge";
 
 const SELECT_CLASS =
   "h-11 w-full rounded-xl border border-border bg-canvas px-3.5 text-sm text-ink outline-none transition-all duration-200 hover:border-ink/25 focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:cursor-not-allowed disabled:opacity-60";
 
-function CopyValueButton({ value, label }: { value: string; label: string }) {
+const CAPACITY_PRESETS = [15, 30, 50, 75] as const;
+
+function SectionHeading({
+  icon: Icon,
+  title,
+}: {
+  icon: typeof UserRound;
+  title: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 border-b border-border/80 pb-2">
+      <Icon strokeWidth={1.65} className="h-3.5 w-3.5 text-gold-hover" />
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+        {title}
+      </h3>
+    </div>
+  );
+}
+
+function CopyValueButton({
+  value,
+  label,
+  text = "Copy",
+}: {
+  value: string;
+  label: string;
+  text?: string;
+}) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   async function handleCopy() {
     if (typeof navigator === "undefined") return;
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 1800);
     } catch {
       toast.error("Could not copy to clipboard.");
     }
@@ -59,14 +108,14 @@ function CopyValueButton({ value, label }: { value: string; label: string }) {
       type="button"
       onClick={() => void handleCopy()}
       aria-label={label}
-      className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[10px] font-medium text-ink-muted transition-colors hover:border-gold/55 hover:text-ink cursor-pointer"
+      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[10.5px] font-medium text-ink-muted transition-colors hover:border-gold/55 hover:text-ink cursor-pointer"
     >
       {copied ? (
-        <Check strokeWidth={1.8} className="h-3 w-3 text-emerald-600" />
+        <Check strokeWidth={1.9} className="h-3 w-3 text-emerald-600" />
       ) : (
-        <Copy strokeWidth={1.5} className="h-3 w-3" />
+        <Copy strokeWidth={1.55} className="h-3 w-3" />
       )}
-      <span>{copied ? "Copied" : "Copy"}</span>
+      <span>{copied ? "Copied" : text}</span>
     </button>
   );
 }
@@ -86,6 +135,8 @@ export function ArbitratorFormDrawer({
   onClose,
   onSaved,
 }: ArbitratorFormDrawerProps) {
+  const statusId = useId();
+  const bioId = useId();
   const { invalidateArbitrators } = useInvalidatePlatformUsers();
 
   const [fullName, setFullName] = useState("");
@@ -104,7 +155,6 @@ export function ArbitratorFormDrawer({
   const [isActive, setIsActive] = useState(true);
   const [bio, setBio] = useState("");
 
-  // Create-only custom password toggle
   const [useCustomPassword, setUseCustomPassword] = useState(false);
   const [password, setPassword] = useState("");
 
@@ -138,9 +188,7 @@ export function ArbitratorFormDrawer({
       setCity(initial.city ?? "");
       setStateName(initial.state ?? "");
       setExpertiseTags(initial.expertise_tags ?? []);
-      setLanguages(
-        initial.languages?.length ? initial.languages : ["English"]
-      );
+      setLanguages(initial.languages?.length ? initial.languages : ["English"]);
       setEmpanelmentStatus(initial.empanelment_status ?? "ACTIVE");
       setMaxActiveCases(String(initial.max_active_cases ?? 30));
       setIsActive(initial.is_active ?? true);
@@ -251,9 +299,7 @@ export function ArbitratorFormDrawer({
       if (!initial) return;
 
       const patch: ArbitratorUpdateRequest = {};
-      if (fullName.trim() !== initial.full_name) {
-        patch.full_name = fullName.trim();
-      }
+      if (fullName.trim() !== initial.full_name) patch.full_name = fullName.trim();
       if ((phone.trim() || null) !== (initial.phone || null)) {
         patch.phone = phone.trim() || null;
       }
@@ -284,12 +330,8 @@ export function ArbitratorFormDrawer({
       if (empanelmentStatus !== initial.empanelment_status) {
         patch.empanelment_status = empanelmentStatus;
       }
-      if (cap !== initial.max_active_cases) {
-        patch.max_active_cases = cap;
-      }
-      if (isActive !== initial.is_active) {
-        patch.is_active = isActive;
-      }
+      if (cap !== initial.max_active_cases) patch.max_active_cases = cap;
+      if (isActive !== initial.is_active) patch.is_active = isActive;
 
       if (Object.keys(patch).length === 0) {
         setBtnStatus("idle");
@@ -325,6 +367,19 @@ export function ArbitratorFormDrawer({
     }
   }
 
+  const allReceiptText = createdReceipt
+    ? [
+        `Name: ${createdReceipt.full_name}`,
+        createdReceipt.staff_code ? `Panel ID: ${createdReceipt.staff_code}` : null,
+        createdReceipt.email ? `Email: ${createdReceipt.email}` : null,
+        createdReceipt.debug_temporary_password
+          ? `Temporary Password: ${createdReceipt.debug_temporary_password}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+
   return (
     <Modal
       open={open}
@@ -339,12 +394,10 @@ export function ArbitratorFormDrawer({
       }
       subtitle={
         createdReceipt
-          ? "Share these credentials safely. A personal password must be set on first sign-in."
+          ? "Account is ready. A personal password must be set on first sign-in."
           : mode === "create"
-            ? "Creates a neutral panel account with a sequential IIDRC-ARB ID."
-            : initial?.staff_code
-              ? `Updating ${initial.staff_code}`
-              : "Update credentials, expertise tags, and empanelment status."
+            ? "Creates a neutral panel account with an automatic IIDRC-ARB ID."
+            : "Update credentials, expertise tags, and empanelment status."
       }
       footer={
         createdReceipt ? (
@@ -352,7 +405,7 @@ export function ArbitratorFormDrawer({
             <Link href={`/platform-users/arbitrators/${createdReceipt.user_id}`}>
               <Button variant="secondary" size="sm" onClick={onClose}>
                 <span>View profile</span>
-                <ArrowRight strokeWidth={1.5} className="h-3.5 w-3.5" />
+                <ArrowRight strokeWidth={1.6} className="h-3.5 w-3.5" />
               </Button>
             </Link>
             <Button size="sm" onClick={onClose}>
@@ -372,7 +425,7 @@ export function ArbitratorFormDrawer({
             <Button
               size="sm"
               status={btnStatus}
-              loadingText={mode === "create" ? "Empanelling..." : "Saving..."}
+              loadingText={mode === "create" ? "Empanelling…" : "Saving…"}
               successText={mode === "create" ? "Empanelled" : "Saved"}
               onClick={() => void handleSubmit()}
             >
@@ -393,76 +446,94 @@ export function ArbitratorFormDrawer({
             className="space-y-5"
           >
             <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4">
-              <CheckCircle2
-                strokeWidth={1.6}
-                className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
-              />
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 strokeWidth={1.75} className="h-4.5 w-4.5" />
+              </div>
               <div className="text-xs leading-relaxed text-emerald-950">
                 <p className="font-semibold">{createdReceipt.message}</p>
-                <p className="mt-0.5 opacity-85">
+                <p className="mt-0.5 text-emerald-900/80">
                   A password update is required on first sign-in.
                 </p>
               </div>
             </div>
 
-            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-canvas/55 text-xs">
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <p className="text-[11px] text-ink-muted">Panel ID</p>
-                  <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
-                    {createdReceipt.staff_code ?? "—"}
-                  </p>
-                </div>
-                {createdReceipt.staff_code && (
-                  <CopyValueButton
-                    value={createdReceipt.staff_code}
-                    label="Copy panel ID"
-                  />
-                )}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  Sign-in details
+                </span>
+                <CopyValueButton
+                  value={allReceiptText}
+                  label="Copy all sign-in details"
+                  text="Copy all"
+                />
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] text-ink-muted">Email</p>
-                  <p className="mt-0.5 truncate font-medium text-ink">
-                    {createdReceipt.email ?? "—"}
-                  </p>
-                </div>
-                {createdReceipt.email && (
-                  <CopyValueButton
-                    value={createdReceipt.email}
-                    label="Copy email"
-                  />
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <span className="text-[11px] text-ink-muted">Welcome email</span>
-                <Badge
-                  variant={createdReceipt.email_queued ? "success" : "warning"}
-                  size="sm"
-                  dot
-                >
-                  {createdReceipt.email_queued ? "Queued" : "Not queued"}
-                </Badge>
-              </div>
-
-              {createdReceipt.debug_temporary_password && (
-                <div className="flex items-center justify-between gap-3 bg-gold-soft/75 px-4 py-3.5">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-medium text-gold-hover">
-                      Temporary password (demo mode)
+              <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-canvas/60 text-xs">
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div>
+                    <p className="text-[10.5px] font-medium text-ink-muted">
+                      Panel ID
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-sm font-semibold text-ink">
-                      {createdReceipt.debug_temporary_password}
+                    <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
+                      {createdReceipt.staff_code ?? "—"}
                     </p>
                   </div>
-                  <CopyValueButton
-                    value={createdReceipt.debug_temporary_password}
-                    label="Copy temporary password"
-                  />
+                  {createdReceipt.staff_code && (
+                    <CopyValueButton
+                      value={createdReceipt.staff_code}
+                      label="Copy panel ID"
+                    />
+                  )}
                 </div>
-              )}
+
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[10.5px] font-medium text-ink-muted">
+                      Email
+                    </p>
+                    <p className="mt-0.5 truncate font-medium text-ink">
+                      {createdReceipt.email ?? "—"}
+                    </p>
+                  </div>
+                  {createdReceipt.email && (
+                    <CopyValueButton
+                      value={createdReceipt.email}
+                      label="Copy email"
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <span className="text-[10.5px] font-medium text-ink-muted">
+                    Welcome email
+                  </span>
+                  <Badge
+                    variant={createdReceipt.email_queued ? "success" : "warning"}
+                    size="sm"
+                    dot
+                  >
+                    {createdReceipt.email_queued ? "Queued" : "Not queued"}
+                  </Badge>
+                </div>
+
+                {createdReceipt.debug_temporary_password && (
+                  <div className="flex items-center justify-between gap-3 bg-gold-soft/75 px-4 py-3.5">
+                    <div className="min-w-0">
+                      <p className="text-[10.5px] font-semibold text-gold-hover">
+                        Temporary password (demo mode)
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-sm font-semibold text-ink">
+                        {createdReceipt.debug_temporary_password}
+                      </p>
+                    </div>
+                    <CopyValueButton
+                      value={createdReceipt.debug_temporary_password}
+                      label="Copy temporary password"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </motion.div>
         ) : (
@@ -472,7 +543,7 @@ export function ArbitratorFormDrawer({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: EASE_SLEEK }}
-            className="space-y-4"
+            className="space-y-6"
           >
             {apiError && (
               <AlertBanner
@@ -487,249 +558,324 @@ export function ArbitratorFormDrawer({
               />
             )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
-                label="Full name"
-                required
-                placeholder="Hon. Justice A. K. Rao (Retd.)"
-                value={fullName}
-                error={errors.full_name}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => {
-                  setFullName(e.target.value);
-                  clearError("full_name");
-                }}
-              />
-              <Input
-                label="Mobile (optional)"
-                type="tel"
-                placeholder="+91 98765 43210"
-                value={phone}
-                error={errors.phone}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  clearError("phone");
-                }}
-              />
-            </div>
-
-            <Input
-              label="Email"
-              type="email"
-              required={mode === "create"}
-              placeholder="ak.rao@panel.iidrc.org"
-              value={email}
-              error={errors.email}
-              disabled={btnStatus !== "idle" || mode === "edit"}
-              hint={
-                mode === "edit"
-                  ? "Email cannot be edited from this screen."
-                  : undefined
-              }
-              onChange={(e) => {
-                setEmail(e.target.value);
-                clearError("email");
-              }}
-            />
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="arb-empanelment-select"
-                  className="mb-1.5 block text-xs font-medium text-ink"
-                >
-                  Empanelment status
-                </label>
-                <select
-                  id="arb-empanelment-select"
-                  value={empanelmentStatus}
-                  disabled={btnStatus !== "idle"}
-                  onChange={(e) =>
-                    setEmpanelmentStatus(e.target.value as EmpanelmentStatus)
-                  }
-                  className={SELECT_CLASS}
-                >
-                  {EMPANELMENT_STATUS_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <Input
-                label="Max active cases"
-                type="number"
-                required
-                min={1}
-                max={500}
-                value={maxActiveCases}
-                error={errors.max_active_cases}
-                disabled={btnStatus !== "idle"}
-                hint="Range: 1–500."
-                onChange={(e) => {
-                  setMaxActiveCases(e.target.value);
-                  clearError("max_active_cases");
-                }}
-              />
-            </div>
-
-            {mode === "create" && empanelmentStatus !== "ACTIVE" && (
-              <p className="text-[11px] text-ink-muted">
-                Note: The panel profile starts active on creation; you can toggle
-                listing availability anytime from the profile page.
-              </p>
-            )}
-
-            {mode === "edit" && (
-              <div className="space-y-2.5 rounded-xl border border-border bg-canvas/70 px-3.5 py-3">
-                <Checkbox
-                  checked={isActive}
-                  disabled={btnStatus !== "idle"}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  label="Available on active panel"
-                  description="Updating empanelment status or panel visibility does not sign out an existing login session."
-                />
+            {mode === "edit" && initial && (
+              <div className="flex items-center gap-3 rounded-2xl border border-border bg-canvas/70 px-4 py-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111214] text-xs font-semibold text-white">
+                  {getInitials(initial.full_name)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {initial.full_name}
+                  </p>
+                  <p className="truncate font-mono text-[11px] text-ink-muted">
+                    {initial.staff_code ?? initial.email}
+                  </p>
+                </div>
+                <EmpanelmentBadge status={initial.empanelment_status} />
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-4 border-t border-border/80 pt-4 sm:grid-cols-3">
-              <Input
-                label="Qualification"
-                placeholder="LL.M., FCIArb"
-                value={qualification}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => setQualification(e.target.value)}
-              />
-              <Input
-                label="Bar Council No."
-                placeholder="D/1234/1998"
-                value={barCouncilNo}
-                disabled={btnStatus !== "idle"}
-                className="font-mono text-xs"
-                onChange={(e) => setBarCouncilNo(e.target.value)}
-              />
-              <Input
-                label="Years experience"
-                type="number"
-                min={0}
-                max={70}
-                placeholder="22"
-                value={yearsExp}
-                error={errors.years_experience}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => {
-                  setYearsExp(e.target.value);
-                  clearError("years_experience");
-                }}
-              />
-            </div>
+            {/* Section 1: Identity & Contact */}
+            <section className="space-y-4">
+              <SectionHeading icon={UserRound} title="Identity & contact" />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
-                label="City"
-                placeholder="New Delhi"
-                value={city}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => setCity(e.target.value)}
-              />
-              <Input
-                label="State"
-                placeholder="Delhi"
-                value={stateName}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => setStateName(e.target.value)}
-              />
-            </div>
-
-            <ChipListInput
-              label="Expertise tags"
-              value={expertiseTags}
-              onChange={setExpertiseTags}
-              presets={ARBITRATOR_EXPERTISE_PRESETS}
-              maxItems={25}
-              placeholder="Add expertise tag (press Enter)"
-              hint="Exact tags keep panel matching and filtering consistent."
-              disabled={btnStatus !== "idle"}
-            />
-
-            <ChipListInput
-              label="Languages"
-              value={languages}
-              onChange={setLanguages}
-              presets={ARBITRATOR_LANGUAGE_PRESETS}
-              maxItems={15}
-              placeholder="Add language (press Enter)"
-              disabled={btnStatus !== "idle"}
-            />
-
-            {mode === "create" && (
-              <div className="space-y-3 rounded-2xl border border-border bg-canvas/55 p-4">
-                <Checkbox
-                  checked={useCustomPassword}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="Full name"
+                  required
+                  placeholder="Hon. Justice A. K. Rao (Retd.)"
+                  value={fullName}
+                  error={errors.full_name}
                   disabled={btnStatus !== "idle"}
                   onChange={(e) => {
-                    setUseCustomPassword(e.target.checked);
-                    if (!e.target.checked) {
-                      setPassword("");
-                      clearError("password");
-                    }
+                    setFullName(e.target.value);
+                    clearError("full_name");
                   }}
-                  label="Set a custom temporary password"
-                  description="Leave unchecked to auto-generate a secure 14-character password."
                 />
-
-                <AnimatePresence initial={false}>
-                  {useCustomPassword && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2, ease: EASE_SLEEK }}
-                      className="space-y-2.5 overflow-hidden pt-1"
-                    >
-                      <Input
-                        label="Initial password"
-                        type="password"
-                        required
-                        autoComplete="new-password"
-                        placeholder="Create a strong temporary password"
-                        value={password}
-                        error={errors.password}
-                        disabled={btnStatus !== "idle"}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          clearError("password");
-                        }}
-                      />
-                      <PasswordStrength value={password} compact />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <Input
+                  label="Mobile (optional)"
+                  type="tel"
+                  placeholder="+91 98765 43210"
+                  value={phone}
+                  error={errors.phone}
+                  disabled={btnStatus !== "idle"}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    clearError("phone");
+                  }}
+                />
               </div>
+
+              <Input
+                label="Email"
+                type="email"
+                required={mode === "create"}
+                placeholder="ak.rao@panel.iidrc.org"
+                value={email}
+                error={errors.email}
+                disabled={btnStatus !== "idle" || mode === "edit"}
+                hint={
+                  mode === "edit"
+                    ? "Email cannot be changed from this drawer."
+                    : undefined
+                }
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  clearError("email");
+                }}
+              />
+            </section>
+
+            {/* Section 2: Panel & Capacity */}
+            <section className="space-y-4">
+              <SectionHeading icon={Scale} title="Panel & capacity" />
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label
+                      htmlFor={statusId}
+                      className="text-xs font-medium text-ink"
+                    >
+                      Empanelment status
+                    </label>
+                    <EmpanelmentBadge status={empanelmentStatus} />
+                  </div>
+                  <select
+                    id={statusId}
+                    value={empanelmentStatus}
+                    disabled={btnStatus !== "idle"}
+                    onChange={(e) =>
+                      setEmpanelmentStatus(e.target.value as EmpanelmentStatus)
+                    }
+                    className={SELECT_CLASS}
+                  >
+                    {EMPANELMENT_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  <Input
+                    label="Max active cases"
+                    type="number"
+                    required
+                    min={1}
+                    max={500}
+                    value={maxActiveCases}
+                    error={errors.max_active_cases}
+                    disabled={btnStatus !== "idle"}
+                    onChange={(e) => {
+                      setMaxActiveCases(e.target.value);
+                      clearError("max_active_cases");
+                    }}
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {CAPACITY_PRESETS.map((preset) => {
+                      const active = Number(maxActiveCases) === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={btnStatus !== "idle"}
+                          onClick={() => {
+                            setMaxActiveCases(String(preset));
+                            clearError("max_active_cases");
+                          }}
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer",
+                            active
+                              ? "border-gold/50 bg-gold-soft text-ink"
+                              : "border-border bg-surface text-ink-muted hover:border-ink/25 hover:text-ink"
+                          )}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {mode === "create" && empanelmentStatus !== "ACTIVE" && (
+                <p className="text-[11px] text-ink-muted">
+                  The panel profile starts active on creation; you can toggle
+                  listing availability anytime from the profile page.
+                </p>
+              )}
+
+              {mode === "edit" && (
+                <div className="rounded-xl border border-border bg-canvas/70 px-3.5 py-3">
+                  <Checkbox
+                    checked={isActive}
+                    disabled={btnStatus !== "idle"}
+                    onChange={(e) => setIsActive(e.target.checked)}
+                    label="Available on active panel"
+                    description="Updating empanelment status or panel visibility does not sign out an existing login session."
+                  />
+                </div>
+              )}
+            </section>
+
+            {/* Section 3: Credentials & Location */}
+            <section className="space-y-4">
+              <SectionHeading icon={Award} title="Credentials & location" />
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Input
+                  label="Qualification"
+                  placeholder="LL.M., FCIArb"
+                  value={qualification}
+                  disabled={btnStatus !== "idle"}
+                  onChange={(e) => setQualification(e.target.value)}
+                />
+                <Input
+                  label="Bar Council No."
+                  placeholder="D/1234/1998"
+                  value={barCouncilNo}
+                  disabled={btnStatus !== "idle"}
+                  className="font-mono text-xs"
+                  onChange={(e) => setBarCouncilNo(e.target.value)}
+                />
+                <Input
+                  label="Years experience"
+                  type="number"
+                  min={0}
+                  max={70}
+                  placeholder="22"
+                  value={yearsExp}
+                  error={errors.years_experience}
+                  disabled={btnStatus !== "idle"}
+                  onChange={(e) => {
+                    setYearsExp(e.target.value);
+                    clearError("years_experience");
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="City"
+                  placeholder="New Delhi"
+                  value={city}
+                  disabled={btnStatus !== "idle"}
+                  onChange={(e) => setCity(e.target.value)}
+                />
+                <Input
+                  label="State"
+                  placeholder="Delhi"
+                  value={stateName}
+                  disabled={btnStatus !== "idle"}
+                  onChange={(e) => setStateName(e.target.value)}
+                />
+              </div>
+            </section>
+
+            {/* Section 4: Expertise & Languages */}
+            <section className="space-y-4">
+              <SectionHeading icon={Tags} title="Expertise & languages" />
+
+              <ChipListInput
+                label="Expertise tags"
+                value={expertiseTags}
+                onChange={setExpertiseTags}
+                presets={ARBITRATOR_EXPERTISE_PRESETS}
+                maxItems={25}
+                placeholder="Add expertise tag (press Enter)"
+                hint="Exact tags keep panel matching and filtering consistent."
+                disabled={btnStatus !== "idle"}
+              />
+
+              <ChipListInput
+                label="Languages"
+                value={languages}
+                onChange={setLanguages}
+                presets={ARBITRATOR_LANGUAGE_PRESETS}
+                maxItems={15}
+                placeholder="Add language (press Enter)"
+                disabled={btnStatus !== "idle"}
+              />
+            </section>
+
+            {/* Section 5: Sign-in Credentials (Create Only) */}
+            {mode === "create" && (
+              <section className="space-y-4">
+                <SectionHeading icon={KeyRound} title="Sign-in credentials" />
+
+                <div className="space-y-3 rounded-2xl border border-border bg-canvas/55 p-4">
+                  <Checkbox
+                    checked={useCustomPassword}
+                    disabled={btnStatus !== "idle"}
+                    onChange={(e) => {
+                      setUseCustomPassword(e.target.checked);
+                      if (!e.target.checked) {
+                        setPassword("");
+                        clearError("password");
+                      }
+                    }}
+                    label="Set a custom temporary password"
+                    description="Leave unchecked to auto-generate a secure 14-character password."
+                  />
+
+                  <AnimatePresence initial={false}>
+                    {useCustomPassword && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2, ease: EASE_SLEEK }}
+                        className="space-y-2.5 overflow-hidden pt-1"
+                      >
+                        <Input
+                          label="Initial password"
+                          type="password"
+                          required
+                          autoComplete="new-password"
+                          placeholder="Create a strong temporary password"
+                          value={password}
+                          error={errors.password}
+                          disabled={btnStatus !== "idle"}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            clearError("password");
+                          }}
+                        />
+                        <PasswordStrength value={password} compact />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </section>
             )}
 
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs">
-                <label htmlFor="arb-bio" className="font-medium text-ink">
-                  Bio (optional)
-                </label>
-                <span className="tabular-nums text-[10px] text-ink-muted">
-                  {bio.length} / 3000
-                </span>
+            {/* Section 6: Bio */}
+            <section className="space-y-3">
+              <SectionHeading icon={FileText} title="Biography" />
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <label htmlFor={bioId} className="font-medium text-ink">
+                    Bio (optional)
+                  </label>
+                  <span className="tabular-nums text-[10.5px] text-ink-muted">
+                    {bio.length} / 3000
+                  </span>
+                </div>
+                <textarea
+                  id={bioId}
+                  rows={3}
+                  maxLength={3000}
+                  value={bio}
+                  disabled={btnStatus !== "idle"}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Brief judicial, commercial, or financial dispute experience…"
+                  className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60"
+                />
               </div>
-              <textarea
-                id="arb-bio"
-                rows={3}
-                maxLength={3000}
-                value={bio}
-                disabled={btnStatus !== "idle"}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder="Brief judicial, commercial, or financial dispute experience..."
-                className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/55 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60"
-              />
-            </div>
+            </section>
           </motion.div>
         )}
       </AnimatePresence>

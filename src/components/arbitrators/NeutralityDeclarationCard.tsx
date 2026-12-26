@@ -1,10 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui";
-import { formatIST } from "@/lib/utils";
+import { cn, formatIST } from "@/lib/utils";
 import type { NeutralityDeclarationResponse } from "@/types/arbitrators";
 
 export interface NeutralityDeclarationCardProps {
@@ -42,7 +49,7 @@ function CopyTextButton({ value, label }: { value: string; label: string }) {
       type="button"
       onClick={() => void handleCopy()}
       aria-label={label}
-      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[10px] font-medium text-ink-muted transition-colors hover:border-gold/55 hover:text-ink cursor-pointer"
+      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[10.5px] font-medium text-ink-muted transition-colors hover:border-gold/55 hover:text-ink cursor-pointer"
     >
       {copied ? (
         <Check strokeWidth={1.8} className="h-3 w-3 text-emerald-600" />
@@ -59,27 +66,33 @@ export function NeutralityDeclarationCard({
   clientSha256 = null,
   showStorageRef = false,
 }: NeutralityDeclarationCardProps) {
+  const [showTechDetails, setShowTechDetails] = useState(false);
+
   const hashMatches = Boolean(
     clientSha256 &&
       clientSha256.trim().toLowerCase() ===
         declaration.sha256_hash.trim().toLowerCase()
   );
 
+  const shortHash =
+    declaration.sha256_hash.length > 16
+      ? `${declaration.sha256_hash.slice(0, 8)}…${declaration.sha256_hash.slice(-6)}`
+      : declaration.sha256_hash;
+
   return (
-    <div className="overflow-hidden rounded-2xl border border-emerald-200/80 bg-surface shadow-soft">
+    <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-surface shadow-soft">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-emerald-50/45 px-5 py-4 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-emerald-50/55 px-5 py-4 sm:px-6">
         <div className="flex items-start gap-3">
-          <ShieldCheck
-            strokeWidth={1.5}
-            className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700"
-          />
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+            <ShieldCheck strokeWidth={1.75} className="h-4.5 w-4.5" />
+          </div>
           <div>
             <h3 className="text-sm font-semibold tracking-[-0.01em] text-ink">
               Section 12(1) Declaration signed
             </h3>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Immutable independence and impartiality record on file.
+              Independence and impartiality record is locked on file.
             </p>
           </div>
         </div>
@@ -90,84 +103,124 @@ export function NeutralityDeclarationCard({
       </div>
 
       {/* Disclosure Timestamps */}
-      <dl className="grid grid-cols-1 divide-y divide-border/80 border-b border-border/80 text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="px-5 py-4 sm:px-6">
-          <dt className="text-[11px] font-medium text-ink-muted">Signed on</dt>
-          <dd className="mt-1 font-medium tabular-nums text-ink">
-            {formatIST(declaration.signed_at)}
+      <dl className="grid grid-cols-1 divide-y divide-border border-b border-border text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="px-5 py-3.5 sm:px-6">
+          <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+            Signed on
+          </dt>
+          <dd className="mt-1 flex items-center gap-1.5 font-medium tabular-nums text-ink">
+            <CheckCircle2 strokeWidth={1.7} className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>{formatIST(declaration.signed_at)}</span>
           </dd>
         </div>
 
-        <div className="px-5 py-4 sm:px-6">
-          <dt className="text-[11px] font-medium text-ink-muted">
+        <div className="px-5 py-3.5 sm:px-6">
+          <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
             Shared with claimant
           </dt>
-          <dd className="mt-1 font-medium tabular-nums text-ink">
-            {declaration.disclosed_to_claimant_at
-              ? formatIST(declaration.disclosed_to_claimant_at)
-              : "Pending"}
+          <dd className="mt-1 flex items-center gap-1.5 font-medium tabular-nums text-ink">
+            {declaration.disclosed_to_claimant_at ? (
+              <>
+                <CheckCircle2 strokeWidth={1.7} className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                <span>{formatIST(declaration.disclosed_to_claimant_at)}</span>
+              </>
+            ) : (
+              <>
+                <Clock strokeWidth={1.6} className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span className="text-ink-muted">Pending delivery</span>
+              </>
+            )}
           </dd>
         </div>
 
-        <div className="px-5 py-4 sm:px-6">
-          <dt className="text-[11px] font-medium text-ink-muted">
+        <div className="px-5 py-3.5 sm:px-6">
+          <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
             Shared with borrower
           </dt>
-          <dd className="mt-1 font-medium tabular-nums text-ink">
-            {declaration.disclosed_to_respondent_at
-              ? formatIST(declaration.disclosed_to_respondent_at)
-              : "Pending"}
+          <dd className="mt-1 flex items-center gap-1.5 font-medium tabular-nums text-ink">
+            {declaration.disclosed_to_respondent_at ? (
+              <>
+                <CheckCircle2 strokeWidth={1.7} className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                <span>{formatIST(declaration.disclosed_to_respondent_at)}</span>
+              </>
+            ) : (
+              <>
+                <Clock strokeWidth={1.6} className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span className="text-ink-muted">Pending delivery</span>
+              </>
+            )}
           </dd>
         </div>
       </dl>
 
-      {/* SHA-256 Digest & Disclosure Notes */}
+      {/* Disclosure Notes & Collapsible Integrity Proof */}
       <div className="space-y-4 p-5 sm:p-6">
-        <div className="rounded-xl border border-border bg-canvas/70 px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-ink-muted">
-                SHA-256 file fingerprint
-              </span>
-              {hashMatches && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
-                  <CheckCircle2 strokeWidth={1.7} className="h-3 w-3" />
-                  Matches uploaded file
-                </span>
-              )}
-            </div>
-            <CopyTextButton
-              value={declaration.sha256_hash}
-              label="Copy SHA-256 fingerprint"
-            />
-          </div>
-          <p className="mt-2 break-all font-mono text-[11px] leading-relaxed text-ink">
-            {declaration.sha256_hash}
-          </p>
-        </div>
-
         <div>
-          <p className="text-[11px] font-medium text-ink-muted">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
             Disclosure notes
           </p>
-          <p className="mt-1.5 whitespace-pre-line rounded-xl border border-border bg-canvas/50 px-4 py-3 text-xs leading-relaxed text-ink">
+          <p className="mt-1.5 whitespace-pre-line rounded-xl border border-border bg-canvas/60 px-4 py-3 text-xs leading-relaxed text-ink">
             {declaration.disclosure_notes?.trim()
               ? declaration.disclosure_notes
               : "No relationships or potential conflicts disclosed."}
           </p>
         </div>
 
-        {showStorageRef && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-[11px] text-ink-muted">
-            <span className="min-w-0 truncate font-mono">
-              Ref: {declaration.cloudinary_public_id}
-            </span>
+        {/* Collapsible SHA-256 / Audit Reference */}
+        <div className="rounded-xl border border-border bg-canvas/50">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => setShowTechDetails((v) => !v)}
+              aria-expanded={showTechDetails}
+              className="inline-flex items-center gap-2 text-xs font-medium text-ink transition-colors hover:text-gold-hover cursor-pointer"
+            >
+              <CheckCircle2 strokeWidth={1.7} className="h-3.5 w-3.5 text-emerald-600" />
+              <span>
+                {hashMatches
+                  ? "File integrity verified (matches upload)"
+                  : "Tamper-proof fingerprint recorded"}
+              </span>
+              <span className="hidden font-mono text-[10.5px] text-ink-muted sm:inline">
+                ({shortHash})
+              </span>
+              <ChevronDown
+                strokeWidth={1.7}
+                className={cn(
+                  "h-3.5 w-3.5 text-ink-muted transition-transform duration-200",
+                  showTechDetails && "rotate-180"
+                )}
+              />
+            </button>
+
             <CopyTextButton
-              value={declaration.cloudinary_public_id}
-              label="Copy storage reference"
+              value={declaration.sha256_hash}
+              label="Copy SHA-256 fingerprint"
             />
           </div>
-        )}
+
+          {showTechDetails && (
+            <div className="space-y-2.5 border-t border-border/80 px-4 py-3 text-[11px]">
+              <div>
+                <span className="font-medium text-ink-muted">SHA-256 digest:</span>
+                <p className="mt-1 break-all font-mono leading-relaxed text-ink">
+                  {declaration.sha256_hash}
+                </p>
+              </div>
+              {showStorageRef && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-ink-muted">
+                  <span className="min-w-0 truncate font-mono">
+                    Storage ref: {declaration.cloudinary_public_id}
+                  </span>
+                  <CopyTextButton
+                    value={declaration.cloudinary_public_id}
+                    label="Copy storage reference"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

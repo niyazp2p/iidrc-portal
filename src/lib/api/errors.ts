@@ -227,7 +227,9 @@ export function parseApiError(err: unknown): ApiError {
       const unwrapped = tryUnwrapPythonDetailDict(rawMsg);
       return new ApiError({
         status,
-        code: ((unwrapped?.code ?? data.error.code) as ApiErrorCode) ?? `HTTP_${status}`,
+        code:
+          ((unwrapped?.code ?? data.error.code) as ApiErrorCode) ??
+          `HTTP_${status}`,
         message: unwrapped?.message ?? rawMsg,
         details: data.error.details,
         requestId: data.error.request_id ?? headerReqId,

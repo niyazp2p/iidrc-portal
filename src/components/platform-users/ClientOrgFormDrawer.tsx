@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import {
+  Building2,
+  FileBadge2,
+  Mail,
+  MapPin,
+  Power,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertBanner,
+  Badge,
   Button,
   Checkbox,
   Input,
@@ -30,9 +38,27 @@ import type {
   ClientOrgUpdateRequest,
 } from "@/types/platformUsers";
 import { ChipListInput } from "./ChipListInput";
+import { OrgTypeBadge } from "./OrgTypeBadge";
 
 const SELECT_CLASS =
   "h-11 w-full rounded-xl border border-border bg-canvas px-3.5 text-sm text-ink outline-none transition-all duration-200 hover:border-ink/25 focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:cursor-not-allowed disabled:opacity-60";
+
+function SectionHeading({
+  icon: Icon,
+  title,
+}: {
+  icon: typeof Building2;
+  title: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 border-b border-border/80 pb-2">
+      <Icon strokeWidth={1.65} className="h-3.5 w-3.5 text-gold-hover" />
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+        {title}
+      </h3>
+    </div>
+  );
+}
 
 export interface ClientOrgFormDrawerProps {
   open: boolean;
@@ -49,6 +75,7 @@ export function ClientOrgFormDrawer({
   onClose,
   onSaved,
 }: ClientOrgFormDrawerProps) {
+  const orgTypeId = useId();
   const { invalidateOrgs } = useInvalidatePlatformUsers();
 
   const [code, setCode] = useState("");
@@ -292,9 +319,7 @@ export function ClientOrgFormDrawer({
       subtitle={
         mode === "create"
           ? "Register an institutional claimant (NBFC, Bank, MSME, Fintech, or Corporate)."
-          : initial
-            ? `Updating ${initial.code}`
-            : undefined
+          : "Update legal details, statutory IDs, registered office, or contact emails."
       }
       footer={
         <>
@@ -309,7 +334,7 @@ export function ClientOrgFormDrawer({
           <Button
             size="sm"
             status={btnStatus}
-            loadingText={mode === "create" ? "Adding..." : "Saving..."}
+            loadingText={mode === "create" ? "Adding…" : "Saving…"}
             successText={mode === "create" ? "Added" : "Saved"}
             onClick={() => void handleSubmit()}
           >
@@ -318,7 +343,7 @@ export function ClientOrgFormDrawer({
         </>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-6">
         {apiError && (
           <AlertBanner
             variant="error"
@@ -332,120 +357,157 @@ export function ClientOrgFormDrawer({
           />
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="Organization code"
-            required={mode === "create"}
-            placeholder="e.g., ACME_FIN"
-            value={code}
-            error={errors.code}
-            disabled={btnStatus !== "idle" || mode === "edit"}
-            hint={
-              mode === "edit"
-                ? "Code cannot be changed after creation."
-                : "Uppercased automatically; spaces convert to _."
-            }
-            className="font-mono text-xs uppercase"
-            onChange={(e) => {
-              setCode(normalizeOrgCode(e.target.value));
-              clearError("code");
-            }}
-          />
-
-          <div>
-            <label
-              htmlFor="org-type-select"
-              className="mb-1.5 block text-xs font-medium text-ink"
-            >
-              Organization type <span className="text-gold">*</span>
-            </label>
-            <select
-              id="org-type-select"
-              value={orgType}
-              disabled={btnStatus !== "idle"}
-              onChange={(e) => setOrgType(e.target.value as ClientOrgType)}
-              className={SELECT_CLASS}
-            >
-              {CLIENT_ORG_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+        {mode === "edit" && initial && (
+          <div className="flex items-center gap-3 rounded-2xl border border-border bg-canvas/70 px-4 py-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111214] text-white">
+              <Building2 strokeWidth={1.6} className="h-4.5 w-4.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-ink">
+                {initial.name}
+              </p>
+              <p className="truncate font-mono text-[11px] text-ink-muted">
+                {initial.code}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <OrgTypeBadge orgType={initial.org_type} />
+              <Badge
+                variant={initial.is_active ? "success" : "neutral"}
+                size="sm"
+                dot
+              >
+                {initial.is_active ? "Active" : "Inactive"}
+              </Badge>
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="sm:col-span-2">
+        {/* Section 1: Organization Identity */}
+        <section className="space-y-4">
+          <SectionHeading icon={Building2} title="Organization identity" />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
-              label="Legal name"
-              required
-              placeholder="Acme Financial Services Pvt Ltd"
-              value={name}
-              error={errors.name}
-              disabled={btnStatus !== "idle"}
+              label="Organization code"
+              required={mode === "create"}
+              placeholder="e.g., ACME_FIN"
+              value={code}
+              error={errors.code}
+              disabled={btnStatus !== "idle" || mode === "edit"}
+              hint={
+                mode === "edit"
+                  ? "Code cannot be changed after creation."
+                  : "Uppercased automatically; spaces convert to _."
+              }
+              className="font-mono text-xs uppercase"
               onChange={(e) => {
-                setName(e.target.value);
-                clearError("name");
+                setCode(normalizeOrgCode(e.target.value));
+                clearError("code");
               }}
             />
+
+            <div>
+              <label
+                htmlFor={orgTypeId}
+                className="mb-1.5 block text-xs font-medium text-ink"
+              >
+                Organization type <span className="text-gold">*</span>
+              </label>
+              <select
+                id={orgTypeId}
+                value={orgType}
+                disabled={btnStatus !== "idle"}
+                onChange={(e) => setOrgType(e.target.value as ClientOrgType)}
+                className={SELECT_CLASS}
+              >
+                {CLIENT_ORG_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <Input
-            label="Serial prefix"
-            maxLength={24}
-            placeholder={code || "ACME"}
-            value={serialPrefix}
-            disabled={btnStatus !== "idle"}
-            hint="Future cases only."
-            className="font-mono text-xs uppercase"
-            onChange={(e) => setSerialPrefix(e.target.value.toUpperCase())}
-          />
-        </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <Input
+                label="Legal name"
+                required
+                placeholder="Acme Financial Services Pvt Ltd"
+                value={name}
+                error={errors.name}
+                disabled={btnStatus !== "idle"}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  clearError("name");
+                }}
+              />
+            </div>
 
-        {/* Statutory Identifiers */}
-        <div className="grid grid-cols-1 gap-4 border-t border-border/80 pt-5 sm:grid-cols-3">
-          <Input
-            label="GSTIN (optional)"
-            maxLength={15}
-            placeholder="27ABCDE1234F1Z5"
-            value={gstin}
-            error={errors.gstin}
-            disabled={btnStatus !== "idle"}
-            className="font-mono text-xs uppercase"
-            onChange={(e) => {
-              setGstin(e.target.value.toUpperCase());
-              clearError("gstin");
-            }}
-          />
+            <Input
+              label="Serial prefix"
+              maxLength={24}
+              placeholder={code || "ACME"}
+              value={serialPrefix}
+              disabled={btnStatus !== "idle"}
+              hint="Future cases only."
+              className="font-mono text-xs uppercase"
+              onChange={(e) => setSerialPrefix(e.target.value.toUpperCase())}
+            />
+          </div>
+        </section>
 
-          <Input
-            label="PAN (optional)"
-            maxLength={10}
-            placeholder="ABCDE1234F"
-            value={pan}
-            error={errors.pan}
-            disabled={btnStatus !== "idle"}
-            className="font-mono text-xs uppercase"
-            onChange={(e) => {
-              setPan(e.target.value.toUpperCase());
-              clearError("pan");
-            }}
-          />
+        {/* Section 2: Statutory Identifiers */}
+        <section className="space-y-4">
+          <SectionHeading icon={FileBadge2} title="Statutory identifiers" />
 
-          <Input
-            label="CIN (optional)"
-            maxLength={21}
-            placeholder="U65990DL2020PTC..."
-            value={cin}
-            disabled={btnStatus !== "idle"}
-            className="font-mono text-xs uppercase"
-            onChange={(e) => setCin(e.target.value.toUpperCase())}
-          />
-        </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input
+              label="GSTIN (optional)"
+              maxLength={15}
+              placeholder="27ABCDE1234F1Z5"
+              value={gstin}
+              error={errors.gstin}
+              disabled={btnStatus !== "idle"}
+              className="font-mono text-xs uppercase"
+              onChange={(e) => {
+                setGstin(e.target.value.toUpperCase());
+                clearError("gstin");
+              }}
+            />
 
-        {/* Registered Office */}
-        <div className="space-y-4 border-t border-border/80 pt-5">
+            <Input
+              label="PAN (optional)"
+              maxLength={10}
+              placeholder="ABCDE1234F"
+              value={pan}
+              error={errors.pan}
+              disabled={btnStatus !== "idle"}
+              className="font-mono text-xs uppercase"
+              onChange={(e) => {
+                setPan(e.target.value.toUpperCase());
+                clearError("pan");
+              }}
+            />
+
+            <Input
+              label="CIN (optional)"
+              maxLength={21}
+              placeholder="U65990DL2020PTC…"
+              value={cin}
+              disabled={btnStatus !== "idle"}
+              className="font-mono text-xs uppercase"
+              onChange={(e) => setCin(e.target.value.toUpperCase())}
+            />
+          </div>
+        </section>
+
+        {/* Section 3: Registered Office */}
+        <section className="space-y-4">
+          <SectionHeading icon={MapPin} title="Registered office" />
+
           <Input
             label="Registered address (optional)"
             placeholder="Building, street, locality"
@@ -478,10 +540,12 @@ export function ClientOrgFormDrawer({
               onChange={(e) => setPincode(e.target.value)}
             />
           </div>
-        </div>
+        </section>
 
-        {/* Primary Contact & MIS Emails */}
-        <div className="space-y-4 border-t border-border/80 pt-5">
+        {/* Section 4: Primary Contact & MIS Emails */}
+        <section className="space-y-4">
+          <SectionHeading icon={Mail} title="Primary contact & MIS" />
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input
               label="Contact person"
@@ -523,17 +587,19 @@ export function ClientOrgFormDrawer({
             maxItems={20}
             lowercase
             placeholder="mis@acmefin.in (press Enter)"
-            hint="Press Enter or comma after each email address."
+            hint="Press Enter, comma, or paste a comma-separated list."
             disabled={btnStatus !== "idle"}
             validateItem={(item) =>
               EMAIL_PATTERN.test(item) ? null : "Enter a valid email address."
             }
           />
-        </div>
+        </section>
 
-        {/* Active toggle (edit only) */}
+        {/* Section 5: Active Status (Edit Only) */}
         {mode === "edit" && (
-          <div className="space-y-3 border-t border-border/80 pt-5">
+          <section className="space-y-3">
+            <SectionHeading icon={Power} title="Organization status" />
+
             <div className="rounded-xl border border-border bg-canvas/70 px-3.5 py-3">
               <Checkbox
                 checked={isActive}
@@ -548,10 +614,10 @@ export function ClientOrgFormDrawer({
               <AlertBanner
                 variant="warning"
                 title="Disabling organization"
-                message="Existing cases stay visible, but staff will not be able to link new claimant users or register new cases under this organization."
+                message="Existing cases stay visible, but active portal sessions for this organization will be revoked and new users/cases cannot be linked."
               />
             )}
-          </div>
+          </section>
         )}
       </div>
     </Modal>

@@ -11,6 +11,7 @@ const ROLE_PRIORITY: RoleCode[] = [
   "ARBITRATOR",
   "CLAIMANT",
   "RESPONDENT",
+  "COURIER_VENDOR",
 ];
 
 interface AuthState {
@@ -95,6 +96,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const role = get().getPrimaryRole();
     if (role === "ARBITRATOR") return "/panel";
     if (role === "CLAIMANT" || role === "RESPONDENT") return "/portal";
+    if (role === "COURIER_VENDOR") return "/vendor";
     return "/dashboard";
   },
 

@@ -1,17 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
+  Folder,
+  FolderLock,
+  ListChecks,
+  Mail,
+  MoreHorizontal,
   Pencil,
+  Phone,
   Scale,
   Send,
+  ShieldCheck,
   Trash2,
   UserMinus,
-  UserPlus,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -29,20 +35,22 @@ import {
   CaseCoreFields,
   CasePartiesEditor,
 } from "@/components/cases/CaseFormFields";
-import { CaseStageRail } from "@/components/cases/CaseStageRail";
 import { CaseStatusBadge } from "@/components/cases/CaseStatusBadge";
 import { ManagerAssignmentModal } from "@/components/cases/ManagerAssignmentModal";
 import { Modal } from "@/components/cases/Modal";
 import { ReasonModal } from "@/components/cases/ReasonModal";
+import { UnifiedStageFlow } from "@/components/cases/UnifiedStageFlow";
+import { NoticeDispatchDrawer } from "@/components/notices/NoticeDispatchDrawer";
 import { CaseVaultBoard } from "@/components/vault/CaseVaultBoard";
-import { WorkflowBoard } from "@/components/workflow/WorkflowBoard";
+import { VaultUploadModal } from "@/components/vault/VaultUploadModal";
 import { useDeclaration } from "@/hooks/useArbitrators";
 import {
   useAssignmentHistory,
   useCaseDetail,
   useInvalidateCases,
 } from "@/hooks/useCases";
-import { useWorkflow } from "@/hooks/useWorkflow";
+import { useInvalidateVault, useVaultOverview } from "@/hooks/useVault";
+import { useInvalidateWorkflow, useWorkflow } from "@/hooks/useWorkflow";
 import { casesApi } from "@/lib/api/cases";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
 import {
@@ -61,13 +69,7 @@ import { useAuthStore } from "@/stores/authStore";
 import type { ArbitratorAssignmentResponse } from "@/types/arbitrators";
 import type { CaseAssignmentResponse, CaseStatus } from "@/types/cases";
 
-type DetailTab =
-  | "overview"
-  | "workflow"
-  | "vault"
-  | "parties"
-  | "managers"
-  | "arbitrator";
+type WorkspaceView = "journey" | "vault";
 
 type ActiveReasonAction =
   | null
@@ -83,9 +85,12 @@ type ActiveReasonAction =
 
 export function CaseDetailClient({ caseId }: { caseId: string }) {
   const router = useRouter();
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
   const invalidateCases = useInvalidateCases();
+  const invalidateWorkflow = useInvalidateWorkflow();
+  const invalidateVault = useInvalidateVault();
 
   const canCreate = hasPermission("cases:create");
   const canReview = hasPermission("cases:review");
@@ -100,17 +105,22 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
     "cases:read:all"
   );
 
-  const [tab, setTab] = useState<DetailTab>("overview");
-  const [vaultUploadIntent, setVaultUploadIntent] = useState<{
-    stageNo: number;
-    docType: string;
-    nonce: number;
-  } | null>(null);
+  const [view, setView] = useState<WorkspaceView>("journey");
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  // In-place upload modal (never forces a tab switch)
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadStageNo, setUploadStageNo] = useState(1);
+  const [uploadDocType, setUploadDocType] = useState("EVIDENCE");
+  const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
+  const [noticeStageNo, setNoticeStageNo] = useState(2);
+
   const [reasonModal, setReasonModal] = useState<ActiveReasonAction>(null);
   const [assignModal, setAssignModal] = useState<null | "assign" | "reassign">(
     null
   );
   const [inviteArbOpen, setInviteArbOpen] = useState(false);
+  const [declModalOpen, setDeclModalOpen] = useState(false);
   const [sessionArbAssignment, setSessionArbAssignment] =
     useState<ArbitratorAssignmentResponse | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -122,17 +132,34 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
   const [editApiError, setEditApiError] = useState<ApiError | null>(null);
   const [editStatus, setEditStatus] = useState<ButtonStatus>("idle");
 
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onMouseDown(e: MouseEvent) {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
+      ) {
+        setMoreOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreOpen(false);
+    }
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
   const { data: caseData, isLoading, error, refetch } = useCaseDetail(caseId);
+  const vaultQuery = useVaultOverview(caseId);
+  const { data: declaration } = useDeclaration(caseId, Boolean(caseData));
   const { data: assignmentHistory } = useAssignmentHistory(
     caseId,
-    tab === "managers" && canReadHistory && Boolean(caseData)
+    view === "vault" && canReadHistory && Boolean(caseData)
   );
-  const {
-    data: declaration,
-    isLoading: declLoading,
-    error: declError,
-    refetch: refetchDecl,
-  } = useDeclaration(caseId, tab === "arbitrator" && Boolean(caseData));
 
   const isPostRegistration = Boolean(
     caseData &&
@@ -142,15 +169,19 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
   );
   const workflowQuery = useWorkflow(
     caseId,
-    Boolean(caseData) && (tab === "workflow" || isPostRegistration)
+    Boolean(caseData) && isPostRegistration
   );
 
   if (isLoading) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Skeleton className="h-5 w-28" />
         <Skeleton className="h-32 w-full rounded-2xl" />
-        <Skeleton className="h-72 w-full rounded-2xl" />
+        <Skeleton className="h-10 w-72 rounded-full" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <Skeleton className="h-96 w-full rounded-2xl lg:col-span-8" />
+          <Skeleton className="h-80 w-full rounded-2xl lg:col-span-4" />
+        </div>
       </div>
     );
   }
@@ -163,7 +194,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
           href="/cases"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink"
         >
-          <ArrowLeft strokeWidth={1.5} className="h-3.5 w-3.5" />
+          <ArrowLeft strokeWidth={1.6} className="h-3.5 w-3.5" />
           <span>Back to cases</span>
         </Link>
         <AlertBanner
@@ -175,7 +206,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
             <button
               type="button"
               onClick={() => void refetch()}
-              className="font-medium underline cursor-pointer"
+              className="font-semibold underline cursor-pointer"
             >
               Retry
             </button>
@@ -186,9 +217,26 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
   }
 
   const c = caseData;
+  const bulkFolderId = (c as { bulk_folder_id?: string | null }).bulk_folder_id;
   const effectiveStage = workflowQuery.data?.current_stage ?? c.current_stage;
   const isDraftLike = c.status === "DRAFT" || c.status === "RETURNED";
   const isActiveOrPaused = c.status === "REGISTERED" || c.status === "PAUSED";
+  const isVaultLocked = Boolean(vaultQuery.data?.is_locked);
+  const vaultDocCount = vaultQuery.data?.total_documents ?? 0;
+  const primaryRespondent =
+  c.parties.find((p) => p.party_role === "RESPONDENT" && p.is_primary) ??
+  c.parties.find((p) => p.party_role === "RESPONDENT") ??
+  null;
+
+const allVaultDocs = (vaultQuery.data?.stages ?? []).flatMap((s) =>
+  s.documents.map((d) => ({
+    id: d.id,
+    original_filename: d.original_filename,
+    doc_type: d.doc_type,
+    stage_no: d.stage_no,
+  }))
+);
+
   const canEditCase =
     !c.is_archived &&
     c.status !== "REJECTED" &&
@@ -199,8 +247,8 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
   const canShowPause = c.status === "REGISTERED" && canPause;
   const canShowResume = c.status === "PAUSED" && canPause;
   const canShowArchiveActions = isActiveOrPaused && !c.is_archived;
-  const canShowDelete =
-    canSoftDelete && !c.is_archived && effectiveStage < 2;
+  const canShowDelete = canSoftDelete && !c.is_archived && effectiveStage < 2;
+
   const hasPrimaryManager = c.active_assignments.some(
     (a) => a.assignment_role === "PRIMARY"
   );
@@ -214,13 +262,53 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
     !declaration &&
     !hasSessionActiveArb;
 
-  function triggerVaultUpload(stageNo: number, docType: string) {
-    setVaultUploadIntent({
-      stageNo,
-      docType,
-      nonce: Date.now(),
+  const overflowActions: Array<{
+    label: string;
+    danger?: boolean;
+    onClick: () => void;
+  }> = [];
+  if (canDecideReview) {
+    overflowActions.push({
+      label: "Return for updates",
+      onClick: () => setReasonModal({ type: "return" }),
     });
-    setTab("vault");
+    overflowActions.push({
+      label: "Reject case",
+      danger: true,
+      onClick: () => setReasonModal({ type: "reject" }),
+    });
+  }
+  if (canShowPause) {
+    overflowActions.push({
+      label: "Put on hold",
+      onClick: () => setReasonModal({ type: "pause" }),
+    });
+  }
+  if (canShowArchiveActions && canSettle) {
+    overflowActions.push({
+      label: "Settle & archive",
+      onClick: () => setReasonModal({ type: "settle" }),
+    });
+  }
+  if (canShowArchiveActions && canWithdraw) {
+    overflowActions.push({
+      label: "Withdraw & archive",
+      danger: true,
+      onClick: () => setReasonModal({ type: "withdraw" }),
+    });
+  }
+  if (canShowDelete) {
+    overflowActions.push({
+      label: "Delete mistaken entry",
+      danger: true,
+      onClick: () => setReasonModal({ type: "delete" }),
+    });
+  }
+
+  function openUploadModal(stageNo: number, docType: string) {
+    setUploadStageNo(Math.min(11, Math.max(1, stageNo)));
+    setUploadDocType(docType);
+    setUploadOpen(true);
   }
 
   function openEditDrawer() {
@@ -300,11 +388,8 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
       case "approve": {
         const res = await casesApi.approveReview(c.id, reason);
         invalidateCases(c.id);
-        if (res.respondent_account_warning) {
-          toast.warning(res.respondent_account_warning, { duration: 7000 });
-        } else {
-          toast.success(`Case registered as ${res.case_no ?? "Active"}.`);
-        }
+        invalidateWorkflow(c.id);
+        toast.success(`Case registered as ${res.case_no ?? "Active"}.`);
         return;
       }
       case "return":
@@ -358,7 +443,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
         return {
           title: "Approve & register case",
           subtitle:
-            "Assigns the official case number and moves the case to Stage 01.",
+            "Assigns the official case number and unlocks the 11-stage workflow.",
           fieldLabel: "Review notes (optional)",
           confirmLabel: "Approve & register",
           confirmVariant: "primary" as const,
@@ -367,8 +452,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
       case "return":
         return {
           title: "Return for updates",
-          subtitle:
-            "Explain what needs correction before the case can be resubmitted.",
+          subtitle: "Explain what needs correction before resubmission.",
           fieldLabel: "Correction notes",
           confirmLabel: "Return case",
           confirmVariant: "secondary" as const,
@@ -377,8 +461,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
       case "reject":
         return {
           title: "Reject case",
-          subtitle:
-            "This closes the submission permanently. Provide a clear reason.",
+          subtitle: "Closes the submission permanently. Provide a clear reason.",
           fieldLabel: "Rejection reason",
           confirmLabel: "Reject case",
           confirmVariant: "danger" as const,
@@ -414,8 +497,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
       case "settle":
         return {
           title: "Settle case",
-          subtitle:
-            "Marks this dispute resolved by settlement and archives the record.",
+          subtitle: "Marks this dispute resolved by settlement and archives it.",
           fieldLabel: "Settlement note",
           confirmLabel: "Settle & archive",
           confirmVariant: "primary" as const,
@@ -424,7 +506,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
       case "unassign":
         return {
           title: "Remove case manager",
-          subtitle: `Remove ${reasonModal.assignment.manager_full_name ?? reasonModal.assignment.manager_staff_code ?? "manager"} from this case.`,
+          subtitle: `Remove ${reasonModal.assignment.manager_full_name ?? "manager"} from this case.`,
           fieldLabel: "Reason",
           confirmLabel: "Remove manager",
           confirmVariant: "danger" as const,
@@ -434,8 +516,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
       case "delete":
         return {
           title: "Delete mistaken entry",
-          subtitle:
-            "Only allowed before Stage 02. This hides the record from active lists.",
+          subtitle: "Only allowed before Stage 02. Hides the record.",
           fieldLabel: "Deletion reason",
           confirmLabel: "Delete case",
           confirmVariant: "danger" as const,
@@ -445,176 +526,165 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
   })();
 
   return (
-    <div className="space-y-6">
-      {/* Top Navigation & Case Header */}
-      <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Compact Header Card */}
+      <div className="space-y-3">
         <Link
           href="/cases"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted transition-colors hover:text-ink"
         >
-          <ArrowLeft strokeWidth={1.5} className="h-3.5 w-3.5" />
+          <ArrowLeft strokeWidth={1.6} className="h-3.5 w-3.5" />
           <span>Back to cases</span>
         </Link>
 
-        <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
-          <div className="p-5 sm:p-6">
-            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-ink">
-                    {c.case_no ?? "Draft Case"}
-                  </span>
-                  <CaseStatusBadge
-                    status={c.status}
-                    isPaused={c.is_sla_paused}
-                  />
-                  {c.is_archived && (
-                    <Badge variant="dark" size="sm">
-                      Archived
+        <section className="rounded-2xl border border-border bg-surface p-5 shadow-soft sm:px-6">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start lg:gap-6">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs font-semibold text-ink">
+                  {c.case_no ?? "Draft Case"}
+                </span>
+                <CaseStatusBadge
+                  status={c.status}
+                  isPaused={c.is_sla_paused}
+                />
+                {c.is_archived && (
+                  <Badge variant="dark" size="sm">
+                    Archived
+                  </Badge>
+                )}
+                {bulkFolderId && (
+                  <Link
+                    href={`/imports/folders/${bulkFolderId}`}
+                    className="inline-flex items-center"
+                  >
+                    <Badge variant="gold" size="sm">
+                      <Folder className="h-2.5 w-2.5" />
+                      <span>Bulk folder</span>
                     </Badge>
-                  )}
-                  {c.client_serial_no && (
-                    <Badge variant="neutral" size="sm">
-                      <span className="font-mono">{c.client_serial_no}</span>
-                    </Badge>
-                  )}
-                  {c.loan_id && (
-                    <Badge variant="neutral" size="sm">
-                      <span className="font-mono">Loan: {c.loan_id}</span>
-                    </Badge>
-                  )}
-                </div>
+                  </Link>
+                )}
+                {c.loan_id && (
+                  <Badge variant="neutral" size="sm">
+                    <span className="font-mono">Loan: {c.loan_id}</span>
+                  </Badge>
+                )}
+              </div>
 
-                <h2 className="text-xl font-medium tracking-[-0.02em] text-ink sm:text-[24px]">
-                  {c.title}
-                </h2>
+              <h1 className="break-words text-xl font-semibold tracking-[-0.02em] text-ink sm:text-[23px]">
+                {c.title}
+              </h1>
 
-                <p className="text-xs text-ink-muted">
-                  {c.dispute_category} · {c.seat_of_arbitration} · {c.language}
+              <p className="text-xs text-ink-muted">
+                {c.dispute_category} · {c.seat_of_arbitration} · {c.language}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-col items-start gap-3 border-t border-border/80 pt-4 lg:items-end lg:border-t-0 lg:pt-0">
+              <div className="text-left lg:text-right">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  Claim amount
+                </p>
+                <p className="text-xl font-semibold tracking-[-0.02em] tabular-nums text-ink sm:text-2xl">
+                  {formatCurrency(c.claim_amount, c.currency)}
                 </p>
               </div>
 
-              <div className="shrink-0 text-left lg:text-right">
-                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted">
-                  Claim amount
-                </p>
-                <p className="mt-1 text-2xl font-medium tracking-[-0.02em] tabular-nums text-ink">
-                  {formatCurrency(c.claim_amount, c.currency)}
-                </p>
-                {c.interest_rate !== null && (
-                  <p className="mt-0.5 text-[11px] tabular-nums text-ink-muted">
-                    {c.interest_rate}% interest
-                  </p>
+              {/* Clean Action Buttons */}
+              <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                {canSubmitCase && (
+                  <Button
+                    size="sm"
+                    loading={actionBusy}
+                    onClick={() => void handleQuickAction("submit")}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Submit</span>
+                  </Button>
+                )}
+                {canStartReview && (
+                  <Button
+                    size="sm"
+                    loading={actionBusy}
+                    onClick={() => void handleQuickAction("start-review")}
+                  >
+                    Start review
+                  </Button>
+                )}
+                {canDecideReview && (
+                  <Button
+                    size="sm"
+                    onClick={() => setReasonModal({ type: "approve" })}
+                  >
+                    Approve &amp; register
+                  </Button>
+                )}
+                {canShowResume && (
+                  <Button
+                    size="sm"
+                    onClick={() => setReasonModal({ type: "resume" })}
+                  >
+                    Resume case
+                  </Button>
+                )}
+                {canEditCase && (
+                  <Button variant="secondary" size="sm" onClick={openEditDrawer}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit</span>
+                  </Button>
+                )}
+
+                {overflowActions.length > 0 && (
+                  <div ref={moreMenuRef} className="relative">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label="More actions"
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen}
+                      onClick={() => setMoreOpen((v) => !v)}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                    <AnimatePresence>
+                      {moreOpen && (
+                        <motion.div
+                          role="menu"
+                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                          transition={{ duration: 0.14, ease: EASE_SLEEK }}
+                          className="absolute left-0 z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-border bg-surface p-1.5 shadow-xl ring-1 ring-ink/[0.05] sm:left-auto sm:right-0"
+                        >
+                          {overflowActions.map((act) => (
+                            <button
+                              key={act.label}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMoreOpen(false);
+                                act.onClick();
+                              }}
+                              className={cn(
+                                "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer",
+                                act.danger
+                                  ? "text-red-700 hover:bg-red-50"
+                                  : "text-ink hover:bg-canvas"
+                              )}
+                            >
+                              {act.danger && (
+                                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                              <span>{act.label}</span>
+                            </button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
                 )}
               </div>
             </div>
-
-            <div className="mt-6 border-t border-border/80 pt-5">
-              <CaseStageRail
-                currentStage={effectiveStage}
-                isPaused={c.is_sla_paused}
-                isArchived={c.is_archived}
-              />
-            </div>
-          </div>
-
-          {/* Context-Aware Action Bar */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-border bg-canvas/60 px-5 py-3 sm:px-6">
-            {canEditCase && (
-              <Button variant="secondary" size="sm" onClick={openEditDrawer}>
-                <Pencil strokeWidth={1.5} className="h-3.5 w-3.5" />
-                <span>Edit</span>
-              </Button>
-            )}
-            {canSubmitCase && (
-              <Button
-                size="sm"
-                loading={actionBusy}
-                onClick={() => void handleQuickAction("submit")}
-              >
-                <Send strokeWidth={1.5} className="h-3.5 w-3.5" />
-                <span>Submit for review</span>
-              </Button>
-            )}
-            {canStartReview && (
-              <Button
-                size="sm"
-                loading={actionBusy}
-                onClick={() => void handleQuickAction("start-review")}
-              >
-                Start review
-              </Button>
-            )}
-            {canDecideReview && (
-              <>
-                <Button
-                  size="sm"
-                  onClick={() => setReasonModal({ type: "approve" })}
-                >
-                  Approve &amp; register
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setReasonModal({ type: "return" })}
-                >
-                  Return
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setReasonModal({ type: "reject" })}
-                >
-                  Reject
-                </Button>
-              </>
-            )}
-            {canShowPause && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setReasonModal({ type: "pause" })}
-              >
-                Put on hold
-              </Button>
-            )}
-            {canShowResume && (
-              <Button
-                size="sm"
-                onClick={() => setReasonModal({ type: "resume" })}
-              >
-                Resume case
-              </Button>
-            )}
-            {canShowArchiveActions && canSettle && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setReasonModal({ type: "settle" })}
-              >
-                Settle
-              </Button>
-            )}
-            {canShowArchiveActions && canWithdraw && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setReasonModal({ type: "withdraw" })}
-              >
-                Withdraw
-              </Button>
-            )}
-            {canShowDelete && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto text-red-700 hover:bg-red-50 hover:text-red-800"
-                onClick={() => setReasonModal({ type: "delete" })}
-              >
-                <Trash2 strokeWidth={1.5} className="h-3.5 w-3.5" />
-                <span>Delete</span>
-              </Button>
-            )}
           </div>
         </section>
       </div>
@@ -649,156 +719,207 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
         />
       )}
 
-      {/* Workspace Tabs */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
+      {/* Workspace View Switcher (positioned above the grid so both columns align at the top) */}
+      <div className="flex items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label="Case sections"
-          className="flex items-center gap-1 overflow-x-auto border-b border-border px-4 sm:px-6"
+          aria-label="Case view"
+          className="inline-flex rounded-full border border-border bg-surface p-1 text-xs font-semibold shadow-soft"
         >
-          {(
-            [
-              { id: "overview", label: "Overview & timeline" },
-              { id: "workflow", label: "Workflow (11)" },
-              { id: "vault", label: "Case Vault" },
-              { id: "parties", label: `Parties (${c.parties.length})` },
-              {
-                id: "managers",
-                label: `Managers (${c.active_assignments.length})`,
-              },
-              { id: "arbitrator", label: "Arbitrator & neutrality" },
-            ] as const
-          ).map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "relative shrink-0 px-3.5 py-3.5 text-xs font-medium transition-colors cursor-pointer",
-                  active ? "text-ink" : "text-ink-muted hover:text-ink"
-                )}
-              >
-                <span>{t.label}</span>
-                {active && (
-                  <motion.span
-                    layoutId="case-detail-tab-bar"
-                    transition={{ duration: 0.22, ease: EASE_SLEEK }}
-                    className="absolute inset-x-1 bottom-0 h-[2px] rounded-full bg-gold"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "journey"}
+            onClick={() => setView("journey")}
+            className={cn(
+              "relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 transition-colors cursor-pointer",
+              view === "journey"
+                ? "text-ink"
+                : "text-ink-muted hover:text-ink"
+            )}
+          >
+            {view === "journey" && (
+              <motion.span
+                layoutId="case-view-pill"
+                transition={{ duration: 0.2, ease: EASE_SLEEK }}
+                className="absolute inset-0 rounded-full border border-gold/40 bg-gold-soft"
+              />
+            )}
+            <ListChecks className="relative z-10 h-3.5 w-3.5 shrink-0 text-gold-hover" />
+            <span className="relative z-10 whitespace-nowrap">
+              Case Journey
+            </span>
+          </button>
 
-        <div className="p-5 sm:p-6">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "vault"}
+            onClick={() => setView("vault")}
+            className={cn(
+              "relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 transition-colors cursor-pointer",
+              view === "vault" ? "text-ink" : "text-ink-muted hover:text-ink"
+            )}
+          >
+            {view === "vault" && (
+              <motion.span
+                layoutId="case-view-pill"
+                transition={{ duration: 0.2, ease: EASE_SLEEK }}
+                className="absolute inset-0 rounded-full border border-gold/40 bg-gold-soft"
+              />
+            )}
+            <FolderLock className="relative z-10 h-3.5 w-3.5 shrink-0 text-gold-hover" />
+            <span className="relative z-10 whitespace-nowrap tabular-nums">
+              Vault &amp; History ({vaultDocCount})
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main 2-Column Workspace */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* Left: Primary Sequential Journey (8 cols) */}
+        <div className="min-w-0 lg:col-span-8">
           <AnimatePresence mode="wait" initial={false}>
-            {tab === "overview" && (
+            {view === "journey" ? (
               <motion.div
-                key="tab-overview"
-                initial={{ opacity: 0, y: 6 }}
+                key="view-journey"
+                initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_SLEEK }}
-                className="grid grid-cols-1 gap-8 lg:grid-cols-12"
+                transition={{ duration: 0.16, ease: EASE_SLEEK }}
               >
-                <div className="space-y-6 lg:col-span-7">
-                  <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-xs sm:grid-cols-3">
-                    <div>
-                      <dt className="text-ink-muted">Agreement date</dt>
-                      <dd className="mt-1 font-medium text-ink">
-                        {formatISTDate(c.agreement_date)}
-                      </dd>
+                {!isPostRegistration ? (
+                  <div className="rounded-2xl border border-border bg-surface p-6 text-center shadow-soft sm:p-8">
+                    <CaseStatusBadge status={c.status} size="md" />
+                    <h2 className="mt-3 text-base font-semibold text-ink">
+                      {c.status === "DRAFT"
+                        ? "Draft — ready to submit"
+                        : c.status === "SUBMITTED"
+                          ? "Submitted — waiting for review"
+                          : c.status === "UNDER_REVIEW"
+                            ? "Currently under registry review"
+                            : c.status === "RETURNED"
+                              ? "Returned — updates needed"
+                              : "Submission closed"}
+                    </h2>
+                    <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted">
+                      The 11-stage sequential workflow unlocks automatically
+                      once this case is approved and registered. Review the
+                      parties and details on the right, then take the next step
+                      below.
+                    </p>
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                      {canSubmitCase && (
+                        <Button
+                          size="md"
+                          loading={actionBusy}
+                          onClick={() => void handleQuickAction("submit")}
+                        >
+                          <Send className="h-4 w-4" />
+                          <span>Submit for review</span>
+                        </Button>
+                      )}
+                      {canStartReview && (
+                        <Button
+                          size="md"
+                          loading={actionBusy}
+                          onClick={() => void handleQuickAction("start-review")}
+                        >
+                          Start review
+                        </Button>
+                      )}
+                      {canDecideReview && (
+                        <Button
+                          size="md"
+                          onClick={() => setReasonModal({ type: "approve" })}
+                        >
+                          Approve &amp; register
+                        </Button>
+                      )}
+                      {canEditCase && (
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          onClick={openEditDrawer}
+                        >
+                          <Pencil className="h-4 w-4" />
+                          <span>Edit details</span>
+                        </Button>
+                      )}
                     </div>
-                    <div>
-                      <dt className="text-ink-muted">Default date</dt>
-                      <dd className="mt-1 font-medium text-ink">
-                        {formatISTDate(c.default_date)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Registered on</dt>
-                      <dd className="mt-1 font-medium text-ink">
-                        {formatISTDate(c.registered_at)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Submitted on</dt>
-                      <dd className="mt-1 font-medium text-ink">
-                        {formatISTDate(c.submitted_at)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Created</dt>
-                      <dd className="mt-1 font-medium text-ink">
-                        {formatISTDate(c.created_at)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Last updated</dt>
-                      <dd className="mt-1 font-medium text-ink">
-                        {formatISTDate(c.updated_at)}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  {c.description && (
-                    <div className="border-t border-border/80 pt-5">
-                      <h3 className="text-xs font-semibold text-ink">
-                        Summary
-                      </h3>
-                      <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-ink-muted">
-                        {c.description}
-                      </p>
-                    </div>
-                  )}
-
-                  {c.review_notes && (
-                    <div className="border-t border-border/80 pt-5">
-                      <h3 className="text-xs font-semibold text-ink">
-                        Review notes
-                      </h3>
-                      <p className="mt-2 rounded-xl border border-border bg-canvas/60 px-4 py-3 text-xs leading-relaxed text-ink-muted">
-                        {c.review_notes}
-                      </p>
-                    </div>
-                  )}
+                  </div>
+                ) : (
+                  <UnifiedStageFlow
+                    caseId={c.id}
+                    caseStatus={c.status}
+                    isCasePaused={c.is_sla_paused}
+                    isCaseArchived={c.is_archived}
+                    workflow={workflowQuery.data}
+                    workflowLoading={workflowQuery.isLoading}
+                    workflowError={workflowQuery.error}
+                    onRetryWorkflow={() => void workflowQuery.refetch()}
+                    vaultStages={vaultQuery.data?.stages ?? []}
+                    isVaultLocked={isVaultLocked}
+                    declaration={declaration}
+                    sessionArbAssignment={sessionArbAssignment}
+                    canInviteArbitrator={canInviteArbitrator}
+                    onInviteArbitrator={() => setInviteArbOpen(true)}
+                    onViewDeclaration={() => setDeclModalOpen(true)}
+                    onOpenUpload={openUploadModal}
+                    onOpenNoticeDispatch={(stageNo) => {
+                          setNoticeStageNo(stageNo);
+                          setNoticeDrawerOpen(true);
+                        }}
+                  />
+                )}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="view-vault"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: EASE_SLEEK }}
+                className="space-y-6"
+              >
+                <div className="rounded-2xl border border-border bg-surface p-5 shadow-soft">
+                  <CaseVaultBoard
+                    caseId={c.id}
+                    onNeedsDeclaration={() => {
+                      setView("journey");
+                    }}
+                  />
                 </div>
 
-                <div className="border-t border-border/80 pt-6 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
-                  <h3 className="text-xs font-semibold text-ink">
+                {/* Status Timeline */}
+                <div className="rounded-2xl border border-border bg-surface p-5 shadow-soft">
+                  <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
                     Status timeline
-                  </h3>
-                  <ol className="mt-4 space-y-4">
+                  </h2>
+                  <ol className="ml-1 mt-4 space-y-5 border-l border-border pl-4">
                     {c.status_history.map((h) => {
                       const label =
                         CASE_STATUS_META[h.to_status as CaseStatus]?.label ??
                         h.to_status;
                       return (
-                        <li
-                          key={h.id}
-                          className="relative border-l border-border pl-4 text-xs"
-                        >
+                        <li key={h.id} className="relative text-xs">
                           <span
                             aria-hidden="true"
-                            className="absolute -left-[4.5px] top-1.5 h-2 w-2 rounded-full bg-gold"
+                            className="absolute -left-[20.5px] top-1 h-2 w-2 rounded-full bg-gold"
                           />
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-medium text-ink">
+                            <span className="font-semibold text-ink">
                               {label}
                             </span>
                             {h.actor_staff_code_snapshot && (
-                              <span className="font-mono text-[10px] text-ink-muted">
+                              <span className="shrink-0 font-mono text-[10px] text-ink-muted">
                                 {h.actor_staff_code_snapshot}
                               </span>
                             )}
                           </div>
                           {h.reason && (
-                            <p className="mt-0.5 leading-relaxed text-ink-muted">
+                            <p className="mt-0.5 break-words text-ink-muted">
                               {h.reason}
                             </p>
                           )}
@@ -810,215 +931,37 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
                     })}
                   </ol>
                 </div>
-              </motion.div>
-            )}
 
-            {tab === "workflow" && (
-              <motion.div
-                key="tab-workflow"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_SLEEK }}
-              >
-                <WorkflowBoard
-                  caseId={c.id}
-                  caseStatus={c.status}
-                  isCasePaused={c.is_sla_paused}
-                  isCaseArchived={c.is_archived}
-                  onNeedsDeclaration={() => setTab("arbitrator")}
-                  onUploadDoc={triggerVaultUpload}
-                />
-              </motion.div>
-            )}
-
-            {tab === "vault" && (
-              <motion.div
-                key="tab-vault"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_SLEEK }}
-              >
-                <CaseVaultBoard
-                  caseId={c.id}
-                  uploadIntent={vaultUploadIntent}
-                  onNeedsDeclaration={() => setTab("arbitrator")}
-                />
-              </motion.div>
-            )}
-
-            {tab === "parties" && (
-              <motion.div
-                key="tab-parties"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_SLEEK }}
-              >
-                {c.parties.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-ink-muted">
-                    No parties added yet.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {c.parties.map((p) => (
-                      <div
-                        key={p.id}
-                        className="rounded-xl border border-border bg-canvas/55 p-4 text-xs"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-medium text-ink">
-                              {p.full_name}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-ink-muted">
-                              {PARTY_ROLE_LABELS[p.party_role]}
-                            </p>
-                          </div>
-                          {p.is_primary && (
-                            <Badge variant="gold" size="sm">
-                              Primary
-                            </Badge>
-                          )}
-                        </div>
-                        <div className="mt-3 space-y-1 text-[11px] text-ink-muted">
-                          {p.email && <p>{p.email}</p>}
-                          {p.phone && <p className="tabular-nums">{p.phone}</p>}
-                          {p.address && <p>{p.address}</p>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </motion.div>
-            )}
-
-            {tab === "managers" && (
-              <motion.div
-                key="tab-managers"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_SLEEK }}
-                className="space-y-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-ink-muted">
-                    {canAssign && isActiveOrPaused && !c.is_archived
-                      ? "Assign or update case managers handling this docket."
-                      : "Active managers assigned to this case."}
-                  </p>
-
-                  {canAssign && isActiveOrPaused && !c.is_archived && (
-                    <div className="flex items-center gap-2">
-                      {hasPrimaryManager && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setAssignModal("reassign")}
-                        >
-                          <Users strokeWidth={1.5} className="h-3.5 w-3.5" />
-                          <span>Reassign primary</span>
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        onClick={() => setAssignModal("assign")}
-                      >
-                        <UserPlus strokeWidth={1.5} className="h-3.5 w-3.5" />
-                        <span>Assign manager</span>
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                {c.active_assignments.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border bg-canvas/50 px-4 py-8 text-center text-xs text-ink-muted">
-                    No active case manager assigned yet.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-border rounded-xl border border-border bg-canvas/40">
-                    {c.active_assignments.map((a) => (
-                      <div
-                        key={a.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-xs"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-ink">
-                              {a.manager_full_name ?? "Case Manager"}
-                            </span>
-                            <Badge
-                              variant={
-                                a.assignment_role === "PRIMARY"
-                                  ? "gold"
-                                  : "neutral"
-                              }
-                              size="sm"
-                            >
-                              {ASSIGNMENT_ROLE_LABELS[a.assignment_role]}
-                            </Badge>
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-ink-muted">
-                            {a.manager_staff_code && (
-                              <span className="mr-2 font-mono">
-                                {a.manager_staff_code}
-                              </span>
-                            )}
-                            Assigned {formatISTDate(a.assigned_at)} · {a.reason}
-                          </p>
-                        </div>
-
-                        {canAssign && !c.is_archived && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReasonModal({ type: "unassign", assignment: a })
-                            }
-                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-red-700 transition-colors hover:bg-red-50 cursor-pointer"
-                          >
-                            <UserMinus strokeWidth={1.5} className="h-3.5 w-3.5" />
-                            <span>Remove</span>
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
+                {/* Assignment History */}
                 {canReadHistory &&
                   assignmentHistory &&
                   assignmentHistory.length > 0 && (
-                    <div className="border-t border-border/80 pt-5">
-                      <h3 className="text-xs font-semibold text-ink">
+                    <div className="rounded-2xl border border-border bg-surface p-5 shadow-soft">
+                      <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
                         Assignment history
-                      </h3>
+                      </h2>
                       <div className="mt-3 divide-y divide-border/70 rounded-xl border border-border">
                         {assignmentHistory.map((h) => (
                           <div
                             key={h.id}
-                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[11px]"
+                            className="flex items-start justify-between gap-3 px-4 py-2.5 text-[11px]"
                           >
-                            <div>
-                              <span className="font-medium text-ink">
-                                {h.manager_full_name ?? "Case Manager"}
-                              </span>
-                              {h.manager_staff_code && (
-                                <span className="ml-1.5 font-mono text-ink-muted">
-                                  ({h.manager_staff_code})
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2">
+                                <span className="font-semibold text-ink">
+                                  {h.manager_full_name ?? "Case Manager"}
                                 </span>
-                              )}
-                              <span className="ml-2 text-ink-muted">
-                                {ASSIGNMENT_ROLE_LABELS[h.assignment_role]}
-                              </span>
+                                <span className="text-ink-muted">
+                                  {ASSIGNMENT_ROLE_LABELS[h.assignment_role]}
+                                </span>
+                              </div>
                               {!h.is_active && h.unassign_reason && (
-                                <p className="mt-0.5 text-ink-muted">
+                                <p className="mt-0.5 break-words text-ink-muted">
                                   Removed: {h.unassign_reason}
                                 </p>
                               )}
                             </div>
-                            <span className="tabular-nums text-ink-muted">
+                            <span className="shrink-0 tabular-nums text-ink-muted">
                               {formatISTDate(h.assigned_at)}
                             </span>
                           </div>
@@ -1028,138 +971,300 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
                   )}
               </motion.div>
             )}
+          </AnimatePresence>
+        </div>
 
-            {tab === "arbitrator" && (
-              <motion.div
-                key="tab-arbitrator"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_SLEEK }}
-                className="space-y-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs text-ink-muted">
-                      {declaration
-                        ? "The Section 12(1) impartiality declaration is signed and on file."
-                        : "Invite an empanelled neutral. The Case Vault stays locked for the arbitrator until their Section 12(1) declaration is uploaded."}
-                    </p>
-                  </div>
+        {/* Right: Persistent Context Sidebar (4 cols) */}
+        <aside className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:col-span-4">
+          {/* People & Assignments */}
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-soft sm:p-5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+              Assignments
+            </h2>
 
-                  {canInviteArbitrator && (
-                    <Button size="sm" onClick={() => setInviteArbOpen(true)}>
-                      <UserPlus strokeWidth={1.5} className="h-3.5 w-3.5" />
-                      <span>Invite arbitrator</span>
-                    </Button>
+            <div className="mt-3.5 space-y-4">
+              {/* Case Managers */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-ink">Case Manager</span>
+                  {canAssign && isActiveOrPaused && !c.is_archived && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAssignModal(hasPrimaryManager ? "reassign" : "assign")
+                      }
+                      className="shrink-0 text-[11px] font-semibold text-gold-hover hover:text-ink cursor-pointer"
+                    >
+                      {hasPrimaryManager ? "Reassign" : "+ Assign"}
+                    </button>
                   )}
                 </div>
 
-                {sessionArbAssignment && !declaration && (
-                  <div className="rounded-xl border border-gold/30 bg-gold-soft/55 p-4 text-xs">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-ink">
-                            Invitation recorded
-                          </span>
-                          <ArbitratorAssignmentBadge
-                            status={sessionArbAssignment.status}
-                          />
-                          <Badge
-                            variant={
-                              sessionArbAssignment.vault_unlocked
-                                ? "success"
-                                : "neutral"
-                            }
-                            size="sm"
-                          >
-                            {sessionArbAssignment.vault_unlocked
-                              ? "Vault unlocked"
-                              : "Vault locked"}
-                          </Badge>
+                {c.active_assignments.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border bg-canvas/50 px-3 py-2 text-xs text-ink-muted">
+                    Unassigned
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {c.active_assignments.map((a) => (
+                      <div
+                        key={a.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-canvas/50 px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-ink">
+                            {a.manager_full_name ?? "Case Manager"}
+                          </p>
+                          <p className="truncate text-[10.5px] text-ink-muted">
+                            {a.manager_staff_code
+                              ? `${a.manager_staff_code} · `
+                              : ""}
+                            {ASSIGNMENT_ROLE_LABELS[a.assignment_role]}
+                          </p>
                         </div>
-
-                        <p className="break-all font-mono text-[11px] text-ink-muted">
-                          Arbitrator ID:{" "}
-                          {sessionArbAssignment.arbitrator_user_id}
-                        </p>
-
-                        {sessionArbAssignment.expertise_matched && (
-                          <p className="text-[11px] text-ink-muted">
-                            Expertise matched:{" "}
-                            <span className="font-medium text-ink">
-                              {sessionArbAssignment.expertise_matched}
-                            </span>
-                          </p>
-                        )}
-
-                        {sessionArbAssignment.reason && (
-                          <p className="pt-0.5 text-[11px] text-ink-muted">
-                            Note: {sessionArbAssignment.reason}
-                          </p>
+                        {canAssign && !c.is_archived && (
+                          <button
+                            type="button"
+                            aria-label="Remove manager"
+                            onClick={() =>
+                              setReasonModal({ type: "unassign", assignment: a })
+                            }
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                          >
+                            <UserMinus className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
-                    </div>
+                    ))}
                   </div>
                 )}
+              </div>
 
-                {declError && (
-                  <AlertBanner
-                    variant="error"
-                    title="Could not check declaration status"
-                    message={parseApiError(declError).message}
-                    action={
-                      <button
-                        type="button"
-                        onClick={() => void refetchDecl()}
-                        className="font-medium underline cursor-pointer"
-                      >
-                        Retry
-                      </button>
-                    }
-                  />
-                )}
+              {/* Arbitrator */}
+              <div className="space-y-2 border-t border-border/80 pt-3.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-ink">Arbitrator</span>
+                  {declaration ? (
+                    <button
+                      type="button"
+                      onClick={() => setDeclModalOpen(true)}
+                      className="shrink-0 text-[11px] font-semibold text-gold-hover hover:text-ink cursor-pointer"
+                    >
+                      View receipt
+                    </button>
+                  ) : canInviteArbitrator ? (
+                    <button
+                      type="button"
+                      onClick={() => setInviteArbOpen(true)}
+                      className="shrink-0 text-[11px] font-semibold text-gold-hover hover:text-ink cursor-pointer"
+                    >
+                      + Invite
+                    </button>
+                  ) : null}
+                </div>
 
-                {declLoading ? (
-                  <Skeleton className="h-44 w-full rounded-2xl border border-border" />
-                ) : declaration ? (
-                  <NeutralityDeclarationCard
-                    declaration={declaration}
-                    showStorageRef={canReadHistory}
-                  />
+                {declaration ? (
+                  <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-ink">
+                        Declaration signed
+                      </p>
+                      <p className="truncate text-[10.5px] text-ink-muted">
+                        Vault unlocked · {formatISTDate(declaration.signed_at)}
+                      </p>
+                    </div>
+                  </div>
+                ) : sessionArbAssignment ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-gold/35 bg-gold-soft/45 px-3 py-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Scale className="h-3.5 w-3.5 shrink-0 text-gold-hover" />
+                      <ArbitratorAssignmentBadge
+                        status={sessionArbAssignment.status}
+                      />
+                    </div>
+                    <Link
+                      href={`/platform-users/arbitrators/${sessionArbAssignment.arbitrator_user_id}`}
+                      className="shrink-0 text-[11px] font-semibold text-gold-hover hover:underline"
+                    >
+                      Profile
+                    </Link>
+                  </div>
                 ) : (
-                  <div className="rounded-xl border border-dashed border-border bg-canvas/50 px-5 py-10 text-center">
-                    <Scale
-                      strokeWidth={1.5}
-                      className="mx-auto h-5 w-5 text-ink-muted"
-                    />
-                    <p className="mt-3 text-sm font-medium text-ink">
-                      No signed Section 12(1) declaration yet
-                    </p>
-                    <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
-                      {!isActiveOrPaused
-                        ? "Arbitrators can be invited once this case is registered."
-                        : "Once an invited arbitrator accepts and uploads their signed declaration, the SHA-256 fingerprint and disclosure timestamps will appear here."}
-                    </p>
-                    {canInviteArbitrator && (
-                      <div className="mt-5">
-                        <Button
-                          variant="secondary"
+                  <p className="rounded-xl border border-dashed border-border bg-canvas/50 px-3 py-2 text-xs text-ink-muted">
+                    Not assigned yet
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Parties */}
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-soft sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                Parties ({c.parties.length})
+              </h2>
+              <Users className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+            </div>
+
+            {c.parties.length === 0 ? (
+              <p className="mt-3 text-xs text-ink-muted">
+                No parties added yet.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {c.parties.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-xl border border-border bg-canvas/50 p-3 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 flex-1 truncate font-semibold text-ink">
+                        {p.full_name}
+                      </p>
+                      <span className="shrink-0">
+                        <Badge
+                          variant={p.is_primary ? "gold" : "neutral"}
                           size="sm"
-                          onClick={() => setInviteArbOpen(true)}
                         >
-                          Invite arbitrator
-                        </Button>
+                          {PARTY_ROLE_LABELS[p.party_role]}
+                        </Badge>
+                      </span>
+                    </div>
+                    {(p.email || p.phone) && (
+                      <div className="mt-1.5 space-y-1 text-[11px] text-ink-muted">
+                        {p.email && (
+                          <a
+                            href={`mailto:${p.email}`}
+                            className="flex min-w-0 items-center gap-1.5 transition-colors hover:text-ink"
+                          >
+                            <Mail className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{p.email}</span>
+                          </a>
+                        )}
+                        {p.phone && (
+                          <a
+                            href={`tel:${p.phone}`}
+                            className="flex min-w-0 items-center gap-1.5 tabular-nums transition-colors hover:text-ink"
+                          >
+                            <Phone className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{p.phone}</span>
+                          </a>
+                        )}
                       </div>
                     )}
                   </div>
-                )}
-              </motion.div>
+                ))}
+              </div>
             )}
-          </AnimatePresence>
-        </div>
+          </section>
+
+          {/* Key Details */}
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-soft sm:p-5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+              Key details
+            </h2>
+
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+              <div className="min-w-0">
+                <dt className="text-[10.5px] text-ink-muted">Agreement</dt>
+                <dd className="mt-0.5 truncate font-medium tabular-nums text-ink">
+                  {formatISTDate(c.agreement_date)}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10.5px] text-ink-muted">Default</dt>
+                <dd className="mt-0.5 truncate font-medium tabular-nums text-ink">
+                  {formatISTDate(c.default_date)}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10.5px] text-ink-muted">Registered</dt>
+                <dd className="mt-0.5 truncate font-medium tabular-nums text-ink">
+                  {formatISTDate(c.registered_at)}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10.5px] text-ink-muted">Updated</dt>
+                <dd className="mt-0.5 truncate font-medium tabular-nums text-ink">
+                  {formatISTDate(c.updated_at)}
+                </dd>
+              </div>
+            </dl>
+
+            {c.description && (
+              <div className="mt-4 border-t border-border/80 pt-3">
+                <p className="text-[10.5px] font-medium text-ink-muted">
+                  Summary
+                </p>
+                <p className="mt-1 whitespace-pre-line break-words text-xs leading-relaxed text-ink">
+                  {c.description}
+                </p>
+              </div>
+            )}
+
+            {c.review_notes && (
+              <div className="mt-3 border-t border-border/80 pt-3">
+                <p className="text-[10.5px] font-medium text-ink-muted">
+                  Review notes
+                </p>
+                <p className="mt-1 break-words rounded-lg bg-canvas px-3 py-2 text-xs text-ink-muted">
+                  {c.review_notes}
+                </p>
+              </div>
+            )}
+          </section>
+        </aside>
       </div>
+
+      {/* In-Place Vault Upload Modal */}
+      <VaultUploadModal
+        open={uploadOpen}
+        caseId={c.id}
+        defaultStageNo={uploadStageNo}
+        defaultDocType={uploadDocType}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={() => {
+          invalidateVault(c.id);
+          invalidateWorkflow(c.id);
+          invalidateCases(c.id);
+        }}
+      />
+
+      {/* 4-Medium Notice Dispatch Drawer */}
+<NoticeDispatchDrawer
+  open={noticeDrawerOpen}
+  caseId={c.id}
+  caseNo={c.case_no}
+  stageNo={noticeStageNo}
+  defaultRecipients={[
+    primaryRespondent?.email ?? "",
+    primaryRespondent?.phone ?? "",
+  ].filter(Boolean)}
+  defaultRecipientName={primaryRespondent?.full_name}
+  defaultRecipientPhone={primaryRespondent?.phone}
+  vaultDocuments={allVaultDocs}
+  onClose={() => setNoticeDrawerOpen(false)}
+  onDispatched={() => {
+    invalidateWorkflow(c.id);
+    invalidateCases(c.id);
+  }}
+/>
+      {/* Section 12(1) Declaration Receipt Modal */}
+      {declaration && (
+        <Modal
+          open={declModalOpen}
+          onClose={() => setDeclModalOpen(false)}
+          title="Section 12(1) Declaration"
+          size="lg"
+        >
+          <NeutralityDeclarationCard
+            declaration={declaration}
+            showStorageRef={canReadHistory}
+          />
+        </Modal>
+      )}
 
       {/* Edit Case Slide-Over Drawer */}
       <Modal
@@ -1185,7 +1290,7 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
             <Button
               size="sm"
               status={editStatus}
-              loadingText="Saving..."
+              loadingText="Saving…"
               successText="Saved"
               onClick={() => void saveEdit()}
             >
@@ -1203,7 +1308,6 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
                 message={editApiError.message}
               />
             )}
-
             <CaseCoreFields
               form={editForm}
               onChange={(patch) =>
@@ -1213,12 +1317,8 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
               lockImmutable={!isDraftLike}
               disabled={editStatus !== "idle"}
             />
-
             {isDraftLike && (
               <div className="border-t border-border pt-6">
-                <h3 className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
-                  Parties
-                </h3>
                 <CasePartiesEditor
                   parties={editForm.parties}
                   onChange={(parties) =>
@@ -1233,7 +1333,6 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
         )}
       </Modal>
 
-      {/* Shared Reason Modal */}
       {reasonCopy && (
         <ReasonModal
           open={Boolean(reasonModal)}
@@ -1249,7 +1348,6 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
         />
       )}
 
-      {/* Assign / Reassign Case Manager Modal */}
       <ManagerAssignmentModal
         open={Boolean(assignModal)}
         mode={assignModal ?? "assign"}
@@ -1265,7 +1363,6 @@ export function CaseDetailClient({ caseId }: { caseId: string }) {
         }}
       />
 
-      {/* Invite Arbitrator Modal */}
       <InviteArbitratorModal
         open={inviteArbOpen}
         caseId={c.id}

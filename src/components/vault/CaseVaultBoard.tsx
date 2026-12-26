@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import {
   Check,
   Copy,
   ExternalLink,
   FilePlus2,
   FileText,
+  FolderLock,
   Lock,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AlertBanner, Badge, Button, Skeleton } from "@/components/ui";
@@ -19,6 +23,7 @@ import { useJobStatus } from "@/hooks/useJobStatus";
 import { useInvalidateVault, useVaultOverview } from "@/hooks/useVault";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
 import { vaultApi } from "@/lib/api/vault";
+import { EASE_SLEEK } from "@/lib/motion";
 import { JOB_VIEW_PERMISSIONS } from "@/lib/navigation";
 import { cn, formatFileSize, formatIST } from "@/lib/utils";
 import { formatDocType, formatLockReason } from "@/lib/vault";
@@ -61,15 +66,15 @@ function CopyHashChip({ hash }: { hash: string }) {
     <button
       type="button"
       onClick={() => void handleCopy()}
-      title={`Copy full SHA-256: ${hash}`}
-      className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted transition-colors hover:border-gold/55 hover:text-ink cursor-pointer"
+      title={`Copy SHA-256 fingerprint: ${hash}`}
+      className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted transition-colors hover:border-gold/55 hover:text-ink cursor-pointer"
     >
       {copied ? (
-        <Check strokeWidth={1.8} className="h-2.5 w-2.5 text-emerald-600" />
+        <Check strokeWidth={1.9} className="h-2.5 w-2.5 text-emerald-600" />
       ) : (
         <Copy strokeWidth={1.5} className="h-2.5 w-2.5" />
       )}
-      <span>{hash.slice(0, 12)}…</span>
+      <span>{copied ? "Copied" : `${hash.slice(0, 8)}…`}</span>
     </button>
   );
 }
@@ -89,6 +94,7 @@ export function CaseVaultBoard({
   const canPollJobs = hasAnyPermission(...JOB_VIEW_PERMISSIONS);
   const isStaff = hasAnyRole("SUPER_ADMIN", "ADMIN", "CASE_MANAGER");
 
+  const [searchQuery, setSearchQuery] = useState("");
   const [stageFilter, setStageFilter] = useState<number | "all">("all");
   const [visFilter, setVisFilter] = useState<
     "all" | "SHARED_WITH_PARTIES" | "INTERNAL_ONLY"
@@ -129,25 +135,49 @@ export function CaseVaultBoard({
     setUploadModalOpen(true);
   }, [uploadIntent, canUpload]);
 
+  // Auto-reset delete confirmation after 4 seconds
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = setTimeout(() => setConfirmDeleteId(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteId]);
+
+  const stageDocCounts = useMemo(() => {
+    const map = new Map<number, number>();
+    if (!vault) return map;
+    for (const g of vault.stages) {
+      if (g.documents.length > 0) map.set(g.stage_no, g.documents.length);
+    }
+    return map;
+  }, [vault]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
   const visibleGroups = useMemo(() => {
     if (!vault) return [];
     return vault.stages
       .filter((group) => stageFilter === "all" || group.stage_no === stageFilter)
       .map((group) => ({
         ...group,
-        documents: group.documents.filter(
-          (doc) => visFilter === "all" || doc.visibility === visFilter
-        ),
+        documents: group.documents.filter((doc) => {
+          if (visFilter !== "all" && doc.visibility !== visFilter) return false;
+          if (!normalizedQuery) return true;
+          const haystack = `${doc.original_filename} ${formatDocType(doc.doc_type)} ${doc.doc_type}`.toLowerCase();
+          return haystack.includes(normalizedQuery);
+        }),
       }))
       .filter((group) => group.documents.length > 0);
-  }, [vault, stageFilter, visFilter]);
+  }, [vault, stageFilter, visFilter, normalizedQuery]);
 
-  const stagesWithDocs = useMemo(() => {
-    if (!vault) return new Set<number>();
-    return new Set(
-      vault.stages.filter((g) => g.documents.length > 0).map((g) => g.stage_no)
-    );
-  }, [vault]);
+  const hasActiveFilters = Boolean(
+    normalizedQuery || stageFilter !== "all" || visFilter !== "all"
+  );
+
+  function resetFilters() {
+    setSearchQuery("");
+    setStageFilter("all");
+    setVisFilter("all");
+  }
 
   function openNewUpload(stageNo = 1, docType = "EVIDENCE") {
     setAddendumParent(null);
@@ -204,11 +234,7 @@ export function CaseVaultBoard({
     try {
       const res = await vaultApi.verifyAll(caseId);
       setVerifyAllTaskId(res.celery_task_id);
-      toast.success(
-        canPollJobs
-          ? "Vault integrity check queued."
-          : "Vault integrity check queued in the background."
-      );
+      toast.success("Vault integrity check queued.");
     } catch (err) {
       setActionError({ err: parseApiError(err) });
     } finally {
@@ -240,7 +266,7 @@ export function CaseVaultBoard({
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-16 w-full rounded-xl" />
+        <Skeleton className="h-18 w-full rounded-2xl" />
         <Skeleton className="h-20 w-full rounded-xl" />
         <Skeleton className="h-20 w-full rounded-xl" />
       </div>
@@ -264,7 +290,7 @@ export function CaseVaultBoard({
             <button
               type="button"
               onClick={onNeedsDeclaration}
-              className="font-medium underline decoration-gold underline-offset-4 cursor-pointer"
+              className="font-semibold underline decoration-gold underline-offset-4 cursor-pointer"
             >
               Open Arbitrator &amp; neutrality tab
             </button>
@@ -272,7 +298,7 @@ export function CaseVaultBoard({
             <button
               type="button"
               onClick={() => void refetch()}
-              className="font-medium underline decoration-gold underline-offset-4 cursor-pointer"
+              className="font-semibold underline decoration-gold underline-offset-4 cursor-pointer"
             >
               Retry
             </button>
@@ -294,29 +320,45 @@ export function CaseVaultBoard({
   return (
     <div className="space-y-5">
       {/* Header Strip */}
-      <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-canvas/55 p-4 sm:flex-row sm:items-center sm:px-5">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-ink tabular-nums">
-              {vault.total_documents}{" "}
-              {vault.total_documents === 1 ? "document" : "documents"}
-            </span>
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-canvas/65 p-4 sm:flex-row sm:items-center sm:px-5">
+        <div className="flex items-start gap-3">
+          <div
+            className={cn(
+              "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+              isLocked
+                ? "border-border bg-[#111214] text-white"
+                : "border-gold/30 bg-gold-soft text-gold-hover"
+            )}
+          >
             {isLocked ? (
-              <Badge variant="dark" size="sm">
-                <Lock strokeWidth={1.6} className="h-3 w-3" />
-                <span>Locked</span>
-              </Badge>
+              <Lock strokeWidth={1.7} className="h-4 w-4" />
             ) : (
-              <Badge variant="success" size="sm" dot>
-                Writable
-              </Badge>
+              <FolderLock strokeWidth={1.65} className="h-4.5 w-4.5" />
             )}
           </div>
-          <p className="text-xs text-ink-muted">
-            {isLocked
-              ? `${formatLockReason(vault.lock_reason)}. Uploads and deletions are permanently disabled.`
-              : "Every file is fingerprinted with SHA-256 and protected once viewed by an opposing party or Arbitrator."}
-          </p>
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-ink tabular-nums">
+                {vault.total_documents}{" "}
+                {vault.total_documents === 1 ? "document" : "documents"}
+              </span>
+              {isLocked ? (
+                <Badge variant="dark" size="sm">
+                  <Lock strokeWidth={1.6} className="h-3 w-3" />
+                  <span>Locked</span>
+                </Badge>
+              ) : (
+                <Badge variant="success" size="sm" dot>
+                  Writable
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-ink-muted">
+              {isLocked
+                ? `${formatLockReason(vault.lock_reason)}. Uploads and deletions are permanently disabled.`
+                : "Files are fingerprinted and protected once viewed by an opposing party or Arbitrator."}
+            </p>
+          </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -328,7 +370,7 @@ export function CaseVaultBoard({
               loadingText="Checking…"
               onClick={() => void handleVerifyAll()}
             >
-              <ShieldCheck strokeWidth={1.5} className="h-3.5 w-3.5" />
+              <ShieldCheck strokeWidth={1.6} className="h-3.5 w-3.5" />
               <span>Verify all</span>
             </Button>
           )}
@@ -339,7 +381,7 @@ export function CaseVaultBoard({
                 openNewUpload(stageFilter === "all" ? 1 : stageFilter, "EVIDENCE")
               }
             >
-              <Upload strokeWidth={1.6} className="h-3.5 w-3.5" />
+              <Upload strokeWidth={1.65} className="h-3.5 w-3.5" />
               <span>Upload document</span>
             </Button>
           )}
@@ -348,43 +390,56 @@ export function CaseVaultBoard({
 
       {/* Background verify-all status */}
       {verifyAllTaskId && canPollJobs && activeBatchJob && (
-        <AlertBanner
-          variant={
-            activeBatchJob.status === "FAILED"
-              ? "error"
-              : activeBatchJob.status === "PARTIAL"
-                ? "warning"
-                : activeBatchJob.status === "COMPLETED"
-                  ? "success"
-                  : "info"
-          }
-          title={
-            activeBatchJob.status === "COMPLETED"
-              ? "All documents verified"
-              : activeBatchJob.status === "PARTIAL"
-                ? "Integrity mismatch found"
-                : activeBatchJob.status === "FAILED"
-                  ? "Batch verification failed"
-                  : `Verifying Case Vault (${activeBatchJob.progress_pct}%)`
-          }
-          message={
-            activeBatchJob.status === "FAILED"
-              ? activeBatchJob.last_error ?? "The verification worker encountered an error."
-              : activeBatchJob.status === "PARTIAL"
-                ? "One or more documents did not match their stored SHA-256 fingerprint. Inspect individual files below."
-                : activeBatchJob.status === "COMPLETED"
-                  ? "Every checked file matched its stored SHA-256 fingerprint."
-                  : "Comparing stored SHA-256 fingerprints against Vault bytes…"
-          }
-          onDismiss={
-            !isJobActive(activeBatchJob.status)
-              ? () => setVerifyAllTaskId(null)
-              : undefined
-          }
-        />
+        <div className="space-y-2">
+          <AlertBanner
+            variant={
+              activeBatchJob.status === "FAILED"
+                ? "error"
+                : activeBatchJob.status === "PARTIAL"
+                  ? "warning"
+                  : activeBatchJob.status === "COMPLETED"
+                    ? "success"
+                    : "info"
+            }
+            title={
+              activeBatchJob.status === "COMPLETED"
+                ? "All documents verified"
+                : activeBatchJob.status === "PARTIAL"
+                  ? "Integrity mismatch found"
+                  : activeBatchJob.status === "FAILED"
+                    ? "Batch verification failed"
+                    : `Verifying Case Vault (${activeBatchJob.progress_pct}%)`
+            }
+            message={
+              activeBatchJob.status === "FAILED"
+                ? activeBatchJob.last_error ??
+                  "The verification worker encountered an error."
+                : activeBatchJob.status === "PARTIAL"
+                  ? "One or more documents did not match their stored SHA-256 fingerprint. Inspect individual files below."
+                  : activeBatchJob.status === "COMPLETED"
+                    ? "Every checked file matched its stored SHA-256 fingerprint."
+                    : "Comparing stored SHA-256 fingerprints against Vault bytes…"
+            }
+            onDismiss={
+              !isJobActive(activeBatchJob.status)
+                ? () => setVerifyAllTaskId(null)
+                : undefined
+            }
+          />
+          {isJobActive(activeBatchJob.status) && (
+            <div className="h-1.5 overflow-hidden rounded-full bg-border/80">
+              <motion.div
+                initial={false}
+                animate={{ width: `${activeBatchJob.progress_pct}%` }}
+                transition={{ duration: 0.3, ease: EASE_SLEEK }}
+                className="h-full rounded-full bg-gold"
+              />
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Action error banner (with one-click addendum fallback for viewed docs) */}
+      {/* Action error banner */}
       {actionError && (
         <AlertBanner
           variant={
@@ -417,7 +472,7 @@ export function CaseVaultBoard({
               <button
                 type="button"
                 onClick={() => openAddendum(actionError.doc!)}
-                className="font-medium text-ink underline decoration-gold underline-offset-4 cursor-pointer"
+                className="font-semibold text-ink underline decoration-gold underline-offset-4 cursor-pointer"
               >
                 Upload addendum instead
               </button>
@@ -425,7 +480,7 @@ export function CaseVaultBoard({
               <button
                 type="button"
                 onClick={onNeedsDeclaration}
-                className="font-medium text-ink underline decoration-gold underline-offset-4 cursor-pointer"
+                className="font-semibold text-ink underline decoration-gold underline-offset-4 cursor-pointer"
               >
                 Open Arbitrator &amp; neutrality tab
               </button>
@@ -434,112 +489,145 @@ export function CaseVaultBoard({
         />
       )}
 
-      {/* Stage & Visibility Filters */}
+      {/* Search, Stage & Visibility Filters */}
       {vault.total_documents > 0 && (
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Search
+                strokeWidth={1.6}
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search filename or document type…"
+                className="h-9 w-full rounded-full border border-border bg-canvas pl-8.5 pr-8 text-xs text-ink placeholder:text-ink-muted/65 outline-none transition focus:border-gold focus:bg-surface"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-border/60 hover:text-ink cursor-pointer"
+                >
+                  <X strokeWidth={1.75} className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {isStaff && (
+              <select
+                aria-label="Filter by visibility"
+                value={visFilter}
+                onChange={(e) =>
+                  setVisFilter(
+                    e.target.value as
+                      | "all"
+                      | "SHARED_WITH_PARTIES"
+                      | "INTERNAL_ONLY"
+                  )
+                }
+                className="h-9 self-start rounded-full border border-border bg-surface px-3.5 text-xs font-medium text-ink outline-none transition hover:border-ink/25 focus:border-gold sm:self-auto"
+              >
+                <option value="all">All visibility</option>
+                <option value="SHARED_WITH_PARTIES">Shared only</option>
+                <option value="INTERNAL_ONLY">Internal only</option>
+              </select>
+            )}
+          </div>
+
+          <div
+            data-lenis-prevent
+            className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          >
             <button
               type="button"
               onClick={() => setStageFilter("all")}
               className={cn(
-                "shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                "shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
                 stageFilter === "all"
-                  ? "border-gold/40 bg-gold-soft text-ink"
+                  ? "border-gold/50 bg-gold-soft text-ink"
                   : "border-border bg-surface text-ink-muted hover:text-ink"
               )}
             >
-              All
+              All ({vault.total_documents})
             </button>
             {Array.from({ length: 11 }, (_, idx) => idx + 1).map((sNo) => {
-              const hasDocs = stagesWithDocs.has(sNo);
-              if (!hasDocs && stageFilter !== sNo) return null;
+              const count = stageDocCounts.get(sNo) ?? 0;
+              if (count === 0 && stageFilter !== sNo) return null;
               return (
                 <button
                   key={sNo}
                   type="button"
+                  title={getStageMeta(sNo).title}
                   onClick={() => setStageFilter(sNo)}
                   className={cn(
-                    "shrink-0 rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors cursor-pointer",
+                    "shrink-0 rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums transition-colors cursor-pointer",
                     stageFilter === sNo
-                      ? "border-gold/40 bg-gold-soft text-ink"
+                      ? "border-gold/50 bg-gold-soft font-semibold text-ink"
                       : "border-border bg-surface text-ink-muted hover:text-ink"
                   )}
                 >
-                  S{String(sNo).padStart(2, "0")}
+                  S{String(sNo).padStart(2, "0")} · {count}
                 </button>
               );
             })}
           </div>
-
-          {isStaff && (
-            <select
-              aria-label="Filter by visibility"
-              value={visFilter}
-              onChange={(e) =>
-                setVisFilter(
-                  e.target.value as
-                    | "all"
-                    | "SHARED_WITH_PARTIES"
-                    | "INTERNAL_ONLY"
-                )
-              }
-              className="h-8 self-start rounded-full border border-border bg-surface px-3 text-[11px] font-medium text-ink outline-none focus:border-gold sm:self-auto"
-            >
-              <option value="all">All visibility</option>
-              <option value="SHARED_WITH_PARTIES">Shared only</option>
-              <option value="INTERNAL_ONLY">Internal only</option>
-            </select>
-          )}
         </div>
       )}
 
       {/* Document Groups */}
       {visibleGroups.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-canvas/50 px-5 py-12 text-center">
-          <FileText
-            strokeWidth={1.5}
-            className="mx-auto h-5 w-5 text-ink-muted"
-          />
-          <p className="mt-3 text-sm font-medium text-ink">
+        <div className="rounded-2xl border border-dashed border-border bg-canvas/55 px-5 py-12 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface text-ink-muted">
+            <FileText strokeWidth={1.5} className="h-5 w-5" />
+          </div>
+          <p className="mt-3 text-sm font-semibold text-ink">
             {vault.total_documents === 0
               ? "No documents uploaded yet"
-              : "No documents match this filter"}
+              : "No documents match your filter"}
           </p>
           <p className="mx-auto mt-1 max-w-md text-xs text-ink-muted">
             {vault.total_documents === 0
               ? "Upload loan agreements, notices, pleadings, or signed awards to unlock workflow milestones."
-              : "Try selecting All stages or changing visibility."}
+              : "Try clearing your search or selecting All stages."}
           </p>
-          {vault.total_documents === 0 && canUpload && !isLocked && (
-            <div className="mt-5">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {hasActiveFilters && (
+              <Button size="sm" variant="secondary" onClick={resetFilters}>
+                Clear filters
+              </Button>
+            )}
+            {vault.total_documents === 0 && canUpload && !isLocked && (
               <Button
                 size="sm"
-                variant="secondary"
                 onClick={() => openNewUpload(1, "LOAN_AGREEMENT")}
               >
-                Upload first document
+                <Upload strokeWidth={1.65} className="h-3.5 w-3.5" />
+                <span>Upload first document</span>
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
           {visibleGroups.map((group) => (
             <section
               key={group.stage_no}
-              className="overflow-hidden rounded-xl border border-border bg-surface"
+              className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft"
             >
-              <div className="flex items-center justify-between border-b border-border/80 bg-canvas/55 px-4 py-2.5 text-xs sm:px-5">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] font-semibold text-ink">
+              <div className="flex items-center justify-between border-b border-border bg-canvas/70 px-4 py-2.5 text-xs sm:px-5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-ink">
                     Stage {String(group.stage_no).padStart(2, "0")}
                   </span>
-                  <span className="text-border">·</span>
-                  <span className="font-medium text-ink">
+                  <span className="truncate font-semibold text-ink">
                     {getStageMeta(group.stage_no).title}
                   </span>
                 </div>
-                <span className="tabular-nums text-[11px] text-ink-muted">
+                <span className="shrink-0 rounded-full border border-border bg-surface px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-ink-muted">
                   {group.documents.length}
                 </span>
               </div>
@@ -552,57 +640,63 @@ export function CaseVaultBoard({
                   return (
                     <div
                       key={doc.id}
-                      className="flex flex-col justify-between gap-3 px-4 py-3.5 text-xs transition-colors hover:bg-canvas/45 lg:flex-row lg:items-center sm:px-5"
+                      className="flex flex-col justify-between gap-3 px-4 py-3.5 text-xs transition-colors hover:bg-canvas/50 lg:flex-row lg:items-center sm:px-5"
                     >
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-medium text-ink">
-                            {doc.original_filename}
-                          </span>
-                          <Badge variant="gold" size="sm">
-                            {formatDocType(doc.doc_type)}
-                          </Badge>
-                          {doc.version_no > 1 && (
-                            <Badge variant="neutral" size="sm">
-                              v{doc.version_no}
-                            </Badge>
-                          )}
-                          {isStaff && (
-                            <Badge
-                              variant={
-                                doc.visibility === "INTERNAL_ONLY"
-                                  ? "dark"
-                                  : "neutral"
-                              }
-                              size="sm"
-                            >
-                              {doc.visibility === "INTERNAL_ONLY"
-                                ? "Internal"
-                                : "Shared"}
-                            </Badge>
-                          )}
-                          {verifyState === true && (
-                            <Badge variant="success" size="sm" dot>
-                              Verified
-                            </Badge>
-                          )}
-                          {verifyState === false && (
-                            <Badge variant="danger" size="sm" dot>
-                              Mismatch
-                            </Badge>
-                          )}
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <div className="mt-0.5 flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-xl border border-border bg-canvas text-gold-hover">
+                          <FileText strokeWidth={1.6} className="h-4 w-4" />
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted tabular-nums">
-                          <span>{formatFileSize(doc.file_size_bytes)}</span>
-                          <span>·</span>
-                          <span>{formatIST(doc.created_at)}</span>
-                          <CopyHashChip hash={doc.sha256_hash} />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-semibold text-ink">
+                              {doc.original_filename}
+                            </span>
+                            <Badge variant="gold" size="sm">
+                              {formatDocType(doc.doc_type)}
+                            </Badge>
+                            {doc.version_no > 1 && (
+                              <Badge variant="neutral" size="sm">
+                                v{doc.version_no}
+                              </Badge>
+                            )}
+                            {isStaff && (
+                              <Badge
+                                variant={
+                                  doc.visibility === "INTERNAL_ONLY"
+                                    ? "dark"
+                                    : "neutral"
+                                }
+                                size="sm"
+                              >
+                                {doc.visibility === "INTERNAL_ONLY"
+                                  ? "Internal"
+                                  : "Shared"}
+                              </Badge>
+                            )}
+                            {verifyState === true && (
+                              <Badge variant="success" size="sm" dot>
+                                Verified
+                              </Badge>
+                            )}
+                            {verifyState === false && (
+                              <Badge variant="danger" size="sm" dot>
+                                Mismatch
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums text-ink-muted">
+                            <span>{formatFileSize(doc.file_size_bytes)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatIST(doc.created_at)}</span>
+                            <CopyHashChip hash={doc.sha256_hash} />
+                          </div>
                         </div>
                       </div>
 
                       {/* Actions */}
-                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-11.5 lg:pl-0">
                         <Button
                           variant="secondary"
                           size="sm"
@@ -611,7 +705,7 @@ export function CaseVaultBoard({
                           onClick={() => void handlePreview(doc)}
                         >
                           <ExternalLink
-                            strokeWidth={1.5}
+                            strokeWidth={1.6}
                             className="h-3.5 w-3.5"
                           />
                           <span>Preview</span>
@@ -627,12 +721,12 @@ export function CaseVaultBoard({
                           >
                             {verifyState === false ? (
                               <ShieldAlert
-                                strokeWidth={1.5}
+                                strokeWidth={1.6}
                                 className="h-3.5 w-3.5 text-red-600"
                               />
                             ) : (
                               <ShieldCheck
-                                strokeWidth={1.5}
+                                strokeWidth={1.6}
                                 className="h-3.5 w-3.5"
                               />
                             )}
@@ -647,7 +741,7 @@ export function CaseVaultBoard({
                             onClick={() => openAddendum(doc)}
                           >
                             <FilePlus2
-                              strokeWidth={1.5}
+                              strokeWidth={1.6}
                               className="h-3.5 w-3.5"
                             />
                             <span>Addendum</span>
@@ -655,20 +749,34 @@ export function CaseVaultBoard({
                         )}
 
                         {canUpload && !isLocked && (
-                          <Button
-                            variant={isConfirmingDel ? "danger" : "ghost"}
-                            size="sm"
-                            loading={deletingId === doc.id}
-                            onClick={() => void handleDelete(doc)}
-                            className={
-                              !isConfirmingDel
-                                ? "text-ink-muted hover:bg-red-50 hover:text-red-700"
-                                : undefined
-                            }
-                          >
-                            <Trash2 strokeWidth={1.5} className="h-3.5 w-3.5" />
-                            <span>{isConfirmingDel ? "Confirm" : "Delete"}</span>
-                          </Button>
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant={isConfirmingDel ? "danger" : "ghost"}
+                              size="sm"
+                              loading={deletingId === doc.id}
+                              onClick={() => void handleDelete(doc)}
+                              className={
+                                !isConfirmingDel
+                                  ? "text-ink-muted hover:bg-red-50 hover:text-red-700"
+                                  : undefined
+                              }
+                            >
+                              <Trash2 strokeWidth={1.6} className="h-3.5 w-3.5" />
+                              <span>
+                                {isConfirmingDel ? "Confirm" : "Delete"}
+                              </span>
+                            </Button>
+                            {isConfirmingDel && (
+                              <button
+                                type="button"
+                                aria-label="Cancel delete"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-ink-muted hover:text-ink cursor-pointer"
+                              >
+                                <X strokeWidth={1.75} className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>

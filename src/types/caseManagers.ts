@@ -3,7 +3,7 @@ import type { RoleScope, UserStatus } from "./rbac";
 export interface CaseManagerAdminCreate {
   email: string;
   full_name: string;
-  phone?: string | null;
+  phone: string | null;
   /** Omit completely when auto-generating a temporary password on the server. */
   password?: string;
   department?: string | null;

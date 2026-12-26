@@ -4,7 +4,8 @@ export type RoleCode =
   | "CASE_MANAGER"
   | "ARBITRATOR"
   | "CLAIMANT"
-  | "RESPONDENT";
+  | "RESPONDENT"
+  | "COURIER_VENDOR";
 
 export type RoleScope = "PLATFORM" | "CASE_PARTY";
 
@@ -52,6 +53,8 @@ export type PermissionCode =
   | "imports:template:read"
   | "imports:batch:upload"
   | "imports:batch:read"
+  | "imports:batch:read:assigned"
+  | "imports:batch:review:assigned"
   | "imports:row:edit"
   | "imports:batch:confirm"
   | "imports:batch:archive"
@@ -84,7 +87,15 @@ export type PermissionCode =
   | "mis:reports:read"
   | "mis:reports:export"
   | "invoicing:manage"
-  | "invoicing:override";
+  | "invoicing:override"
+  // Courier Vendors & Physical Dispatch
+  | "vendors:manage"
+  | "vendors:read"
+  | "courier:dispatch:assign"
+  | "courier:dispatches:read:own"
+  | "courier:dispatches:update:own"
+  | "courier:pod:upload:own"
+  | "courier:notice:download:own";
 
 export interface UserProfile {
   id: string;
@@ -104,5 +115,9 @@ export interface UserProfile {
   client_org_is_active?: boolean;
   client_org_name?: string | null;
   client_org_code?: string | null;
+  vendor_id?: string | null;
+  vendor_is_active?: boolean;
+  vendor_code?: string | null;
+  vendor_name?: string | null;
   loan_id: string | null;
 }

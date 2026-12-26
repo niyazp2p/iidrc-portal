@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ChevronDown,
+  ChevronRight,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -14,8 +16,9 @@ import {
 import { toast } from "sonner";
 import { EASE_SLEEK } from "@/lib/motion";
 import {
+  getBreadcrumbsForPath,
   getNavGroupsForUser,
-  getPageTitleForPath,
+  ROLE_LABELS,
   type NavItem,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -24,6 +27,8 @@ import { useUIStore } from "@/stores/uiStore";
 import { AccountMenu } from "./AccountMenu";
 import { CommandPalette } from "./CommandPalette";
 import { JobsPopover } from "./JobsPopOver";
+
+const HIDE_UPCOMING = process.env.NEXT_PUBLIC_HIDE_UPCOMING === "true";
 
 interface CollapsedTooltipState {
   label: string;
@@ -45,15 +50,21 @@ function SidebarNavContent({
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
+  const [upcomingOpen, setUpcomingOpen] = useState(false);
 
   if (!user) return null;
 
-  const groups = getNavGroupsForUser(user, hasAnyPermission);
+  const allGroups = getNavGroupsForUser(user, hasAnyPermission);
 
-  function handlePointerEnter(
-    e: React.MouseEvent<HTMLElement>,
-    item: NavItem
-  ) {
+  const liveGroups = allGroups
+    .map((g) => ({ ...g, items: g.items.filter((i) => i.ready) }))
+    .filter((g) => g.items.length > 0);
+
+  const upcomingItems = HIDE_UPCOMING
+    ? []
+    : allGroups.flatMap((g) => g.items.filter((i) => !i.ready));
+
+  function handlePointerEnter(e: React.MouseEvent<HTMLElement>, item: NavItem) {
     if (!collapsed || !onHoverItem) return;
     const rect = e.currentTarget.getBoundingClientRect();
     onHoverItem({
@@ -73,40 +84,40 @@ function SidebarNavContent({
         {isActive && (
           <motion.span
             layoutId={isMobile ? "mobile-sidebar-active" : "sidebar-active-bg"}
-            transition={{ duration: 0.24, ease: EASE_SLEEK }}
-            className="absolute inset-0 rounded-lg bg-white/[0.08]"
+            transition={{ duration: 0.22, ease: EASE_SLEEK }}
+            className="absolute inset-0 rounded-xl border border-white/[0.1] bg-white/[0.09]"
           />
         )}
         {isActive && (
           <motion.span
             layoutId={isMobile ? "mobile-sidebar-bar" : "sidebar-active-bar"}
-            transition={{ duration: 0.26, ease: EASE_SLEEK }}
+            transition={{ duration: 0.24, ease: EASE_SLEEK }}
             className={cn(
-              "absolute top-2 bottom-2 w-[2.5px] rounded-full bg-gold",
+              "absolute top-2 bottom-2 w-[3px] rounded-full bg-gold",
               collapsed ? "left-0.5" : "left-0"
             )}
           />
         )}
 
         <Icon
-          strokeWidth={1.5}
+          strokeWidth={1.65}
           className={cn(
-            "relative z-10 h-[17px] w-[17px] shrink-0 transition-colors duration-200",
+            "relative z-10 h-[18px] w-[18px] shrink-0 transition-colors duration-150",
             isActive
               ? "text-gold"
               : item.ready
-                ? "text-white/55 group-hover:text-white/95"
-                : "text-white/40 group-hover:text-white/75"
+                ? "text-white/70 group-hover:text-white"
+                : "text-white/45 group-hover:text-white/75"
           )}
         />
 
         {!collapsed && (
           <span className="relative z-10 flex min-w-0 flex-1 items-center justify-between gap-2">
-            <span className="truncate transition-transform duration-200 ease-out group-hover:translate-x-[2px]">
+            <span className="truncate transition-transform duration-150 ease-out group-hover:translate-x-[2px]">
               {item.label}
             </span>
             {!item.ready && (
-              <span className="rounded-md border border-white/[0.1] bg-white/[0.03] px-1.5 py-[1px] text-[9px] font-medium tracking-[0.04em] text-white/40 transition-colors group-hover:border-white/15 group-hover:text-white/55">
+              <span className="rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-[0.05em] text-white/50">
                 Soon
               </span>
             )}
@@ -116,13 +127,13 @@ function SidebarNavContent({
     );
 
     const sharedClass = cn(
-      "group relative flex h-9.5 w-full items-center rounded-lg text-[13px] font-medium tracking-[-0.005em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/50",
-      collapsed ? "justify-center px-0" : "gap-3 px-3",
+      "group relative flex h-10 w-full items-center rounded-xl text-[13.5px] font-medium tracking-[-0.005em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60",
+      collapsed ? "justify-center px-0" : "gap-3 px-3.5",
       isActive
-        ? "text-[#F5F4F0]"
+        ? "text-white"
         : item.ready
-          ? "text-white/65 hover:bg-white/[0.05] hover:text-[#F5F4F0]"
-          : "text-white/50 hover:bg-white/[0.04] hover:text-white/80"
+          ? "text-white/80 hover:bg-white/[0.06] hover:text-white"
+          : "text-white/55 hover:bg-white/[0.04] hover:text-white/80"
     );
 
     if (item.ready) {
@@ -161,25 +172,63 @@ function SidebarNavContent({
   }
 
   return (
-    <nav aria-label="Workspace navigation" className="space-y-5">
-      {groups.map((group) => (
+    <nav aria-label="Workspace navigation" className="space-y-6">
+      {liveGroups.map((group) => (
         <div key={group.title}>
           {!collapsed ? (
-            <p className="mb-1.5 px-3 text-[10px] font-medium uppercase tracking-[0.14em] text-white/35">
+            <p className="mb-2 px-3.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/50">
               {group.title}
             </p>
           ) : (
-            <div className="mx-auto mb-2.5 h-px w-5 bg-white/[0.08]" />
+            <div className="mx-auto mb-3 h-px w-6 bg-white/[0.12]" />
           )}
-          <div className="space-y-0.5">{group.items.map(renderItem)}</div>
+          <div className="space-y-1">{group.items.map(renderItem)}</div>
         </div>
       ))}
+
+      {upcomingItems.length > 0 && !collapsed && (
+        <div className="border-t border-white/[0.1] pt-4">
+          <button
+            type="button"
+            onClick={() => setUpcomingOpen((prev) => !prev)}
+            aria-expanded={upcomingOpen}
+            className="flex w-full items-center justify-between rounded-lg px-3.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/45 transition-colors hover:text-white/75 cursor-pointer"
+          >
+            <span>Upcoming ({upcomingItems.length})</span>
+            <ChevronDown
+              strokeWidth={1.75}
+              className={cn(
+                "h-3.5 w-3.5 transition-transform duration-200",
+                upcomingOpen && "rotate-180"
+              )}
+            />
+          </button>
+
+          <AnimatePresence initial={false}>
+            {upcomingOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.2, ease: EASE_SLEEK }}
+                className="overflow-hidden"
+              >
+                <div className="mt-1.5 space-y-0.5">
+                  {upcomingItems.map(renderItem)}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
     </nav>
   );
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const getPrimaryRole = useAuthStore((s) => s.getPrimaryRole);
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
   const mobileMenuOpen = useUIStore((s) => s.mobileMenuOpen);
   const hydrateUI = useUIStore((s) => s.hydrateUI);
@@ -218,35 +267,40 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mobileMenuOpen, setMobileMenuOpen]);
 
-  const pageTitle = getPageTitleForPath(pathname);
+  const breadcrumbs = getBreadcrumbsForPath(pathname);
+  const primaryRole = getPrimaryRole();
+  const roleLabel = primaryRole ? ROLE_LABELS[primaryRole] : "Staff";
 
   return (
     <div className="flex min-h-[100svh] bg-canvas text-ink">
       {/* Desktop Carbon Black Collapsible Sidebar */}
       <aside
         className={cn(
-          "sticky top-0 hidden h-[100svh] shrink-0 flex-col border-r border-white/[0.08] bg-[#111214] text-[#F5F4F0] transition-[width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex",
-          sidebarCollapsed ? "w-[72px]" : "w-[256px]"
+          "sticky top-0 hidden h-[100svh] shrink-0 flex-col border-r border-white/[0.1] bg-[#111214] text-[#F5F4F0] transition-[width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex",
+          sidebarCollapsed ? "w-[74px]" : "w-[264px]"
         )}
       >
-        {/* Top Seam-Aligned Header (Toggle stays pinned at top in both states) */}
+        {/* Top Seam-Aligned Brand Header */}
         <div
           className={cn(
-            "flex h-16 shrink-0 items-center border-b border-white/[0.08]",
+            "flex h-16 shrink-0 items-center border-b border-white/[0.1]",
             sidebarCollapsed ? "justify-center px-2" : "justify-between pl-5 pr-3.5"
           )}
         >
           {!sidebarCollapsed && (
             <Link
               href="/dashboard"
-              className="inline-flex min-w-0 items-center gap-2.5 overflow-hidden transition-opacity hover:opacity-85"
+              className="inline-flex min-w-0 items-center gap-2.5 overflow-hidden transition-opacity hover:opacity-90"
             >
               <span
-                className="h-2 w-2 shrink-0 rounded-full bg-gold"
+                className="h-2.5 w-2.5 shrink-0 rounded-full bg-gold"
                 aria-hidden="true"
               />
-              <span className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[#F5F4F0]">
+              <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-white">
                 IIDRC
+              </span>
+              <span className="rounded-md border border-gold/40 bg-gold/15 px-1.5 py-[1px] text-[9.5px] font-semibold tracking-[0.08em] text-gold">
+                ODR
               </span>
             </Link>
           )}
@@ -263,7 +317,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             onMouseLeave={() => setToggleTip(null)}
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!sidebarCollapsed}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-white/60 transition-colors duration-150 hover:border-white/[0.08] hover:bg-white/[0.07] hover:text-[#F5F4F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/50 cursor-pointer"
+            className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-white/75 transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.09] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60 cursor-pointer"
           >
             <AnimatePresence mode="wait" initial={false}>
               {sidebarCollapsed ? (
@@ -274,7 +328,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   exit={{ opacity: 0, rotate: 10, scale: 0.9 }}
                   transition={{ duration: 0.16, ease: EASE_SLEEK }}
                 >
-                  <PanelLeftOpen strokeWidth={1.5} className="h-[17px] w-[17px]" />
+                  <PanelLeftOpen strokeWidth={1.6} className="h-[17px] w-[17px]" />
                 </motion.span>
               ) : (
                 <motion.span
@@ -284,7 +338,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                   exit={{ opacity: 0, rotate: -10, scale: 0.9 }}
                   transition={{ duration: 0.16, ease: EASE_SLEEK }}
                 >
-                  <PanelLeftClose strokeWidth={1.5} className="h-[17px] w-[17px]" />
+                  <PanelLeftClose strokeWidth={1.6} className="h-[17px] w-[17px]" />
                 </motion.span>
               )}
             </AnimatePresence>
@@ -301,6 +355,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             onHoverItem={setHoveredTip}
           />
         </div>
+
+        {/* Subtle Role Footer */}
+        {!sidebarCollapsed && user && (
+          <div className="shrink-0 border-t border-white/[0.1] bg-white/[0.02] px-4 py-3">
+            <p className="truncate text-[11px] font-semibold text-white/85">
+              {roleLabel} Console
+            </p>
+            <p className="mt-0.5 truncate font-mono text-[10px] text-white/50">
+              {user.staff_code ?? user.email}
+            </p>
+          </div>
+        )}
       </aside>
 
       {/* Non-clipping Fixed Tooltip for Collapsed Carbon Sidebar */}
@@ -314,17 +380,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             transition={{ duration: 0.14, ease: EASE_SLEEK }}
             style={{
               top: hoveredTip ? hoveredTip.top : toggleTip!,
-              left: 82,
+              left: 84,
             }}
-            className="pointer-events-none fixed z-[60] hidden -translate-y-1/2 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#16181C] px-2.5 py-1.5 text-xs font-medium text-[#F5F4F0] shadow-xl lg:flex"
+            className="pointer-events-none fixed z-[60] hidden -translate-y-1/2 items-center gap-2 rounded-lg border border-white/[0.14] bg-[#181A1F] px-3 py-1.5 text-xs font-medium text-white shadow-xl lg:flex"
           >
             <span className="whitespace-nowrap">
-              {hoveredTip ? hoveredTip.label : "Open sidebar"}
+              {hoveredTip ? hoveredTip.label : "Expand sidebar"}
             </span>
             {hoveredTip && !hoveredTip.ready && (
-              <span className="text-[10px] font-normal text-white/45">
-                Soon
-              </span>
+              <span className="text-[10px] font-normal text-white/55">Soon</span>
             )}
           </motion.div>
         )}
@@ -340,7 +404,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               onClick={() => setMobileMenuOpen(false)}
-              className="fixed inset-0 bg-ink/45 backdrop-blur-[2px]"
+              className="fixed inset-0 bg-ink/50 backdrop-blur-[2px]"
               aria-hidden="true"
             />
 
@@ -353,26 +417,29 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{ duration: 0.26, ease: EASE_SLEEK }}
-              className="fixed inset-y-0 left-0 z-10 flex w-[272px] max-w-[85vw] flex-col border-r border-white/[0.08] bg-[#111214] text-[#F5F4F0] shadow-2xl"
+              className="fixed inset-y-0 left-0 z-10 flex w-[280px] max-w-[85vw] flex-col border-r border-white/[0.1] bg-[#111214] text-[#F5F4F0] shadow-2xl"
             >
-              <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.08] pl-5 pr-3.5">
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.1] pl-5 pr-3.5">
                 <Link
                   href="/dashboard"
                   onClick={() => setMobileMenuOpen(false)}
                   className="inline-flex items-center gap-2.5"
                 >
-                  <span className="h-2 w-2 rounded-full bg-gold" />
-                  <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#F5F4F0]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-gold" />
+                  <span className="text-[16px] font-semibold tracking-[-0.02em] text-white">
                     IIDRC
+                  </span>
+                  <span className="rounded-md border border-gold/40 bg-gold/15 px-1.5 py-[1px] text-[9.5px] font-semibold tracking-[0.08em] text-gold">
+                    ODR
                   </span>
                 </Link>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close navigation menu"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-white/60 transition-colors hover:bg-white/[0.07] hover:text-[#F5F4F0] cursor-pointer"
+                  className="flex h-8.5 w-8.5 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
                 >
-                  <X strokeWidth={1.5} className="h-4 w-4" />
+                  <X strokeWidth={1.6} className="h-4.5 w-4.5" />
                 </button>
               </div>
 
@@ -390,38 +457,62 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/92 px-4 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 shadow-[0_1px_2px_rgba(17,24,39,0.03)] backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-ink transition-colors hover:border-ink/25 lg:hidden cursor-pointer"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-ink transition-colors hover:border-ink/30 lg:hidden cursor-pointer"
             >
-              <Menu strokeWidth={1.5} className="h-4 w-4" />
+              <Menu strokeWidth={1.6} className="h-4.5 w-4.5" />
             </button>
 
-            <div className="flex min-w-0 items-center gap-2 text-[13px]">
-              <span className="hidden text-ink-muted sm:inline">Workspace</span>
-              <span className="hidden text-ink-muted/35 sm:inline">/</span>
-              <h1 className="truncate font-medium tracking-[-0.015em] text-ink">
-                {pageTitle}
-              </h1>
-            </div>
+            {/* Clickable Breadcrumbs */}
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-1.5 text-[13.5px]"
+            >
+              {breadcrumbs.map((crumb, idx) => (
+                <Fragment key={`${crumb.label}-${idx}`}>
+                  {idx > 0 && (
+                    <ChevronRight
+                      strokeWidth={1.6}
+                      className="h-3.5 w-3.5 shrink-0 text-ink-muted/50"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {crumb.href ? (
+                    <Link
+                      href={crumb.href}
+                      className="hidden truncate font-medium text-ink-muted transition-colors hover:text-ink sm:inline"
+                    >
+                      {crumb.label}
+                    </Link>
+                  ) : (
+                    <span className="truncate font-semibold tracking-[-0.015em] text-ink">
+                      {crumb.label}
+                    </span>
+                  )}
+                </Fragment>
+              ))}
+            </nav>
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              className="group inline-flex h-9 items-center gap-2 rounded-full border border-border bg-canvas px-3 text-xs text-ink-muted transition-colors duration-150 hover:border-gold/55 hover:bg-surface hover:text-ink cursor-pointer"
+              className="group inline-flex h-9 items-center gap-2.5 rounded-full border border-border bg-canvas px-3.5 text-xs font-medium text-ink-muted transition-colors duration-150 hover:border-gold/60 hover:bg-surface hover:text-ink md:w-56 md:justify-between cursor-pointer"
             >
-              <Search
-                strokeWidth={1.5}
-                className="h-3.5 w-3.5 transition-colors group-hover:text-gold-hover"
-              />
-              <span className="hidden sm:inline">Search</span>
-              <kbd className="hidden rounded border border-border bg-surface px-1.5 py-[1px] font-mono text-[10px] text-ink-muted transition-colors group-hover:border-gold/35 group-hover:text-ink md:inline">
+              <span className="inline-flex items-center gap-2">
+                <Search
+                  strokeWidth={1.6}
+                  className="h-3.5 w-3.5 transition-colors group-hover:text-gold-hover"
+                />
+                <span className="hidden sm:inline">Quick jump…</span>
+              </span>
+              <kbd className="hidden rounded-md border border-border bg-surface px-1.5 py-[1px] font-mono text-[10px] font-medium text-ink-muted transition-colors group-hover:border-gold/40 group-hover:text-ink md:inline">
                 {shortcutLabel}
               </kbd>
             </button>
@@ -431,12 +522,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           <motion.div
             key={pathname}
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: EASE_SLEEK }}
+            transition={{ duration: 0.2, ease: EASE_SLEEK }}
           >
             {children}
           </motion.div>

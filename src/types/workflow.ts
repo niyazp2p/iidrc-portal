@@ -37,6 +37,7 @@ export interface WorkflowOverviewResponse {
   rollup_badge: string;
   stages: StageStateResponse[];
   transitions: StageTransitionResponse[];
+  workflow: WorkflowOverviewResponse | null | undefined;
 }
 
 export interface StageActionReasonRequest {

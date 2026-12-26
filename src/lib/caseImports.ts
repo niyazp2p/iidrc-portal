@@ -19,6 +19,7 @@ export const BATCH_STATUS_META: Record<
   VALIDATED: { label: "Ready", variant: "gold" },
   HAS_ERRORS: { label: "Needs fixes", variant: "warning" },
   UNDER_REVIEW: { label: "In review", variant: "info" },
+  READY_FOR_REVIEW: { label: "Ready for review", variant: "gold" },
   CHANGES_REQUESTED: { label: "Changes requested", variant: "warning" },
   REJECTED: { label: "Rejected", variant: "danger" },
   CONFIRMING: { label: "Creating cases", variant: "gold" },

@@ -1,6 +1,7 @@
 import type {
   ArtifactPreviewResponse,
   BatchActionResponse,
+  BatchAssignManagerRequest,
   BatchVerificationReportResponse,
   BulkCaseFolderAssignRequest,
   BulkCaseFolderAssignResponse,
@@ -195,6 +196,17 @@ export const caseImportsApi = {
     return data;
   },
 
+  async assignManager(
+    batchId: string,
+    payload: BatchAssignManagerRequest
+  ): Promise<ImportBatchSummary> {
+    const { data } = await apiClient.patch<ImportBatchSummary>(
+      `${BASE}/${encodeURIComponent(batchId)}/assign-manager`,
+      payload
+    );
+    return data;
+  },
+
   async listRows(
     batchId: string,
     params?: {
@@ -233,6 +245,20 @@ export const caseImportsApi = {
   async verifyBatch(batchId: string): Promise<BatchVerificationReportResponse> {
     const { data } = await apiClient.post<BatchVerificationReportResponse>(
       `${BASE}/${encodeURIComponent(batchId)}/verify`
+    );
+    return data;
+  },
+
+  async downloadValidationReport(
+    batchId: string,
+    format: "json" | "csv" = "csv"
+  ): Promise<Blob> {
+    const { data } = await apiClient.get<Blob>(
+      `${BASE}/${encodeURIComponent(batchId)}/validation-report`,
+      {
+        params: { format },
+        responseType: "blob",
+      }
     );
     return data;
   },

@@ -13,7 +13,7 @@ const interFallback = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "IIDRC ODR | Sign In & Registration",
+  title: "IIDRC ODR",
   description:
     "Operational CRM and Online Dispute Resolution portal for IIDRC staff, claimants, arbitrators, and borrowers.",
 };

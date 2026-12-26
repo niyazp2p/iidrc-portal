@@ -1,8 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
 import { motion } from "motion/react";
-import { FileText, Upload, X } from "lucide-react";
+import {
+  CheckCircle2,
+  FilePlus2,
+  FileText,
+  Globe,
+  Lock,
+  Upload,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertBanner,
@@ -15,10 +30,7 @@ import { Modal } from "@/components/cases/Modal";
 import { useInvalidateVault } from "@/hooks/useVault";
 import { vaultApi } from "@/lib/api/vault";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
-import {
-  ALLOWED_DOC_ACCEPT,
-  ALLOWED_DOC_EXTENSIONS,
-} from "@/lib/constants";
+import { ALLOWED_DOC_ACCEPT, ALLOWED_DOC_EXTENSIONS } from "@/lib/constants";
 import { EASE_SLEEK } from "@/lib/motion";
 import { cn, formatFileSize } from "@/lib/utils";
 import {
@@ -47,7 +59,7 @@ export interface VaultUploadModalProps {
 }
 
 const SELECT_CLASS =
-  "h-11 w-full rounded-xl border border-border bg-canvas px-3.5 text-sm text-ink outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60";
+  "h-11 w-full rounded-xl border border-border bg-canvas px-3.5 text-sm text-ink outline-none transition-all duration-200 hover:border-ink/25 focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60";
 
 export function VaultUploadModal({
   open,
@@ -58,6 +70,8 @@ export function VaultUploadModal({
   onClose,
   onUploaded,
 }: VaultUploadModalProps) {
+  const stageSelectId = useId();
+  const docTypeSelectId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const invalidateVault = useInvalidateVault();
   const hasRole = useAuthStore((s) => s.hasRole);
@@ -212,8 +226,8 @@ export function VaultUploadModal({
       title={parentDoc ? "Upload addendum" : "Upload to Case Vault"}
       subtitle={
         parentDoc
-          ? `Creates a new version linked to ${parentDoc.original_filename} (v${parentDoc.version_no}).`
-          : "Files are fingerprinted with SHA-256 and stored in tamper-evident Vault storage."
+          ? "Adds a new version without replacing or deleting the original record."
+          : "Every file is sealed with a tamper-proof fingerprint upon upload."
       }
       size="md"
       footer={
@@ -225,17 +239,34 @@ export function VaultUploadModal({
             size="sm"
             status={btnStatus}
             disabled={!file || hashing}
-            loadingText="Uploading..."
+            loadingText="Uploading…"
             successText="Uploaded"
             onClick={() => void handleSubmit()}
           >
-            <Upload strokeWidth={1.6} className="h-3.5 w-3.5" />
+            <Upload strokeWidth={1.65} className="h-3.5 w-3.5" />
             <span>{parentDoc ? "Upload addendum" : "Upload document"}</span>
           </Button>
         </>
       }
     >
       <div className="space-y-4">
+        {parentDoc && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-gold/40 bg-gold-soft/45 px-3.5 py-2.5 text-xs">
+            <FilePlus2
+              strokeWidth={1.65}
+              className="mt-0.5 h-4 w-4 shrink-0 text-gold-hover"
+            />
+            <div className="min-w-0">
+              <p className="font-semibold text-ink">
+                New version (v{parentDoc.version_no + 1})
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+                Linked to {parentDoc.original_filename} (v{parentDoc.version_no})
+              </p>
+            </div>
+          </div>
+        )}
+
         {apiError && (
           <AlertBanner
             variant={
@@ -259,13 +290,13 @@ export function VaultUploadModal({
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <div>
             <label
-              htmlFor="vault-stage-select"
+              htmlFor={stageSelectId}
               className="mb-1.5 block text-xs font-medium text-ink"
             >
               Stage
             </label>
             <select
-              id="vault-stage-select"
+              id={stageSelectId}
               value={stageNo}
               disabled={busy}
               onChange={(e) => setStageNo(Number(e.target.value))}
@@ -281,13 +312,13 @@ export function VaultUploadModal({
 
           <div>
             <label
-              htmlFor="vault-doctype-select"
+              htmlFor={docTypeSelectId}
               className="mb-1.5 block text-xs font-medium text-ink"
             >
               Document type
             </label>
             <select
-              id="vault-doctype-select"
+              id={docTypeSelectId}
               value={docTypeSelect}
               disabled={busy}
               onChange={(e) => {
@@ -327,42 +358,50 @@ export function VaultUploadModal({
 
         {/* Visibility */}
         {isStaff ? (
-          <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-ink">
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-ink">
               Visibility
             </span>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {(
-                ["SHARED_WITH_PARTIES", "INTERNAL_ONLY"] as const
-              ).map((opt) => {
-                const active = visibility === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setVisibility(opt)}
-                    className={cn(
-                      "rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer",
-                      active
-                        ? "border-gold/45 bg-gold-soft/55"
-                        : "border-border bg-canvas/60 hover:bg-surface"
-                    )}
-                  >
-                    <p className="text-xs font-medium text-ink">
-                      {VISIBILITY_META[opt].label}
-                    </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-ink-muted">
-                      {VISIBILITY_META[opt].description}
-                    </p>
-                  </button>
-                );
-              })}
+              {(["SHARED_WITH_PARTIES", "INTERNAL_ONLY"] as const).map(
+                (opt) => {
+                  const active = visibility === opt;
+                  const Icon = opt === "INTERNAL_ONLY" ? Lock : Globe;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setVisibility(opt)}
+                      className={cn(
+                        "rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer disabled:opacity-60",
+                        active
+                          ? "border-gold bg-gold-soft/55 ring-2 ring-gold/15"
+                          : "border-border bg-canvas/55 hover:border-ink/25 hover:bg-surface"
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                        <Icon
+                          strokeWidth={1.65}
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            active ? "text-gold-hover" : "text-ink-muted"
+                          )}
+                        />
+                        <span>{VISIBILITY_META[opt].label}</span>
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] leading-snug text-ink-muted">
+                        {VISIBILITY_META[opt].description}
+                      </p>
+                    </button>
+                  );
+                }
+              )}
             </div>
           </div>
         ) : (
           <div className="flex items-center justify-between rounded-xl border border-border bg-canvas/60 px-3.5 py-2.5 text-xs">
-            <span className="text-ink-muted">Visibility</span>
+            <span className="font-medium text-ink-muted">Visibility</span>
             <Badge variant="gold" size="sm">
               Shared with parties
             </Badge>
@@ -372,6 +411,9 @@ export function VaultUploadModal({
         {/* Dropzone */}
         <div>
           <div
+            onClick={() => {
+              if (!file && !busy) inputRef.current?.click();
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               if (!busy) setDragActive(true);
@@ -382,14 +424,15 @@ export function VaultUploadModal({
             }}
             onDrop={handleDrop}
             className={cn(
-              "rounded-2xl border border-dashed p-5 text-center transition-colors",
+              "rounded-2xl border border-dashed p-5 text-center transition-colors duration-150",
+              !file && !busy && "cursor-pointer",
               dragActive
                 ? "border-gold bg-gold-soft/50"
                 : fileError
                   ? "border-red-300 bg-red-50/30"
                   : file
-                    ? "border-gold/45 bg-canvas/80"
-                    : "border-border bg-canvas/55 hover:border-gold/55"
+                    ? "border-gold/50 bg-canvas/85"
+                    : "border-border bg-canvas/55 hover:border-gold/60 hover:bg-surface"
             )}
           >
             <input
@@ -404,53 +447,64 @@ export function VaultUploadModal({
 
             {file ? (
               <div className="flex flex-col gap-3 text-left sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
-                  <FileText
-                    strokeWidth={1.5}
-                    className="mt-0.5 h-5 w-5 shrink-0 text-gold-hover"
-                  />
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-hover">
+                    <FileText strokeWidth={1.65} className="h-5 w-5" />
+                  </div>
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-ink">
                       {file.name}
                     </p>
-                    <p className="mt-0.5 text-[11px] tabular-nums text-ink-muted">
-                      {formatFileSize(file.size)}
-                      {hashing && " · Calculating SHA-256..."}
-                    </p>
-                    {localHash && (
-                      <p
-                        className="mt-1 truncate font-mono text-[10px] text-ink-muted"
-                        title={localHash}
-                      >
-                        SHA-256: {localHash}
-                      </p>
-                    )}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-ink-muted">
+                      <span>{formatFileSize(file.size)}</span>
+                      {hashing && <span>· Checking file…</span>}
+                      {localHash && (
+                        <span
+                          title={`SHA-256: ${localHash}`}
+                          className="inline-flex items-center gap-1 font-medium text-emerald-700"
+                        >
+                          <CheckCircle2 strokeWidth={1.75} className="h-3 w-3" />
+                          Ready &amp; verified
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {!busy && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFile(null);
-                      setLocalHash(null);
-                      setFileError(null);
-                    }}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 self-start rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-muted hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                  >
-                    <X strokeWidth={1.6} className="h-3.5 w-3.5" />
-                    <span>Remove</span>
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                      className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink transition-colors hover:border-gold/55 cursor-pointer"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFile(null);
+                        setLocalHash(null);
+                        setFileError(null);
+                      }}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-muted transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                    >
+                      <X strokeWidth={1.65} className="h-3.5 w-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (
               <div className="flex flex-col items-center">
-                <Upload strokeWidth={1.5} className="h-6 w-6 text-ink-muted" />
-                <p className="mt-2.5 text-xs font-medium text-ink">
-                  Drop a file here or browse from your device
+                <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink-muted">
+                  <Upload strokeWidth={1.6} className="h-4.5 w-4.5" />
+                </div>
+                <p className="mt-3 text-xs font-semibold text-ink">
+                  Drop a file here, or click to browse
                 </p>
                 <p className="mt-1 text-[11px] text-ink-muted">
-                  PDF, DOC/DOCX, images, XLSX, CSV, or ZIP · Max{" "}
+                  PDF, DOC/DOCX, images, XLSX, CSV, or ZIP · Up to{" "}
                   {MAX_VAULT_UPLOAD_MB} MB
                 </p>
                 <Button
@@ -458,8 +512,11 @@ export function VaultUploadModal({
                   variant="secondary"
                   size="sm"
                   disabled={busy}
-                  onClick={() => inputRef.current?.click()}
-                  className="mt-4"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    inputRef.current?.click();
+                  }}
+                  className="mt-3.5"
                 >
                   Choose file
                 </Button>
@@ -477,8 +534,8 @@ export function VaultUploadModal({
         {/* Upload progress */}
         {busy && uploadPct > 0 && (
           <div className="space-y-1">
-            <div className="flex justify-between text-[10px] tabular-nums text-ink-muted">
-              <span>Uploading to Vault...</span>
+            <div className="flex justify-between text-[10.5px] tabular-nums text-ink-muted">
+              <span>Uploading to Vault…</span>
               <span>{uploadPct}%</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-border/80">

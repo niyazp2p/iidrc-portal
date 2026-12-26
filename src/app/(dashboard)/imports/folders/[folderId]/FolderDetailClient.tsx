@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowUpRight,
   Building2,
+  FileSpreadsheet,
   FolderKanban,
   RefreshCw,
   ShieldCheck,
@@ -16,8 +17,8 @@ import { AlertBanner, Badge, Button, Checkbox, Input, Skeleton } from "@/compone
 import { Modal } from "@/components/cases/Modal";
 import { apiClient } from "@/lib/api/client";
 import { caseImportsApi } from "@/lib/api/caseImports";
-import { platformUsersApi } from "@/lib/api/platformUsers";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
+import { platformUsersApi } from "@/lib/api/platformUsers";
 import { BATCH_STATUS_META } from "@/lib/caseImports";
 import { isValidUuid } from "@/lib/cases";
 import { formatISTDate } from "@/lib/utils";
@@ -29,10 +30,11 @@ interface CaseManagerOption {
   user_id: string;
   full_name: string;
   staff_code?: string | null;
-  email?: string | null;
 }
 
 export function FolderDetailClient({ folderId }: { folderId: string }) {
+  const cmSelectId = useId();
+  const arbSelectId = useId();
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
 
@@ -49,12 +51,11 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  // Assign modal state
   const [assignOpen, setAssignOpen] = useState(false);
   const [cmOptions, setCmOptions] = useState<CaseManagerOption[]>([]);
   const [arbOptions, setArbOptions] = useState<ArbitratorItem[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
-  const [manualUuidMode, setManualUuidMode] = useState(false);
+  const [directoryFailed, setDirectoryFailed] = useState(false);
 
   const [cmId, setCmId] = useState("");
   const [arbId, setArbId] = useState("");
@@ -91,8 +92,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
 
   async function loadAssigneeOptions() {
     setOptionsLoading(true);
-    let anyDirectoryFailed = false;
-
+    let anyFailed = false;
     const tasks: Array<Promise<void>> = [];
 
     if (canAssignCm) {
@@ -101,11 +101,9 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
           .get<{ items?: CaseManagerOption[] }>("/admin/case-managers", {
             params: { status: "ACTIVE", limit: 100, offset: 0 },
           })
-          .then(({ data }) => {
-            setCmOptions(data.items ?? []);
-          })
+          .then(({ data }) => setCmOptions(data.items ?? []))
           .catch(() => {
-            anyDirectoryFailed = true;
+            anyFailed = true;
             setCmOptions([]);
           })
       );
@@ -120,20 +118,16 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
             limit: 100,
             offset: 0,
           })
-          .then((res) => {
-            setArbOptions(res.items ?? []);
-          })
+          .then((res) => setArbOptions(res.items ?? []))
           .catch(() => {
-            anyDirectoryFailed = true;
+            anyFailed = true;
             setArbOptions([]);
           })
       );
     }
 
     await Promise.all(tasks);
-    if (anyDirectoryFailed) {
-      setManualUuidMode(true);
-    }
+    setDirectoryFailed(anyFailed);
     setOptionsLoading(false);
   }
 
@@ -143,7 +137,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
     setCascade(true);
     setReason("");
     setAssignError(null);
-    setManualUuidMode(false);
+    setDirectoryFailed(false);
     setAssignOpen(true);
     void loadAssigneeOptions();
   }
@@ -156,11 +150,11 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
       return;
     }
     if (trimmedCm && !isValidUuid(trimmedCm)) {
-      setAssignError("Case Manager ID must be a valid UUID.");
+      setAssignError("Enter a valid Case Manager account ID.");
       return;
     }
     if (trimmedArb && !isValidUuid(trimmedArb)) {
-      setAssignError("Arbitrator ID must be a valid UUID.");
+      setAssignError("Enter a valid Arbitrator account ID.");
       return;
     }
     if (reason.trim().length < 3) {
@@ -179,7 +173,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
       });
       toast.success(res.message);
       if (res.cascade_errors.length > 0) {
-        toast.warning(`${res.cascade_errors.length} cascade warning(s) occurred.`);
+        toast.warning(`${res.cascade_errors.length} cascade warning(s).`);
       }
       setAssignOpen(false);
       await loadFolder("refresh");
@@ -223,7 +217,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
           href="/imports"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink"
         >
-          <ArrowLeft strokeWidth={1.5} className="h-3.5 w-3.5" />
+          <ArrowLeft strokeWidth={1.6} className="h-3.5 w-3.5" />
           <span>Back to imports</span>
         </Link>
         <AlertBanner
@@ -244,13 +238,21 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
   return (
     <div className="space-y-6">
       <div className="space-y-4">
-        <Link
-          href="/imports"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink"
-        >
-          <ArrowLeft strokeWidth={1.5} className="h-3.5 w-3.5" />
-          <span>Back to bulk imports</span>
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <Link
+            href="/imports"
+            className="inline-flex items-center gap-1.5 font-medium text-ink-muted hover:text-ink"
+          >
+            <ArrowLeft strokeWidth={1.6} className="h-3.5 w-3.5" />
+            <span>Back to bulk imports</span>
+          </Link>
+          <Link
+            href="/cases?view=bulk"
+            className="font-medium text-ink-muted hover:text-gold-hover"
+          >
+            All bulk folders →
+          </Link>
+        </div>
 
         {/* Folder Header */}
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
@@ -265,15 +267,17 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
                     {folder.status}
                   </Badge>
                   {folder.client_org_code && (
-                    <Badge variant="neutral" size="sm">
-                      <Building2 className="mr-1 h-3 w-3" />
-                      {folder.client_org_code}
-                    </Badge>
+                    <Link href={`/platform-users/orgs/${folder.client_org_id}`}>
+                      <Badge variant="neutral" size="sm">
+                        <Building2 className="mr-1 h-3 w-3" />
+                        {folder.client_org_code}
+                      </Badge>
+                    </Link>
                   )}
                 </div>
-                <h2 className="text-xl font-medium tracking-[-0.02em] text-ink sm:text-[24px]">
+                <h1 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-[24px]">
                   {folder.name}
-                </h2>
+                </h1>
                 <p className="text-xs text-ink-muted">
                   {[
                     folder.client_org_name,
@@ -314,51 +318,64 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
               </div>
             </div>
 
-            {/* Assignee Cards */}
-            <div className="mt-6 grid grid-cols-1 gap-4 border-t border-border/80 pt-5 md:grid-cols-2">
+            {/* KPI & Assignee Strip */}
+            <div className="mt-6 grid grid-cols-1 gap-3 border-t border-border/80 pt-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-border bg-canvas/55 p-4 text-xs">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  Import batches
+                </span>
+                <p className="mt-1.5 text-xl font-semibold tabular-nums text-ink">
+                  {folder.batch_count}
+                </p>
+              </div>
+
+              <Link
+                href={`/cases?folderId=${folder.id}`}
+                className="group rounded-xl border border-border bg-canvas/55 p-4 text-xs transition-colors hover:border-gold/50 hover:bg-surface"
+              >
+                <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  Created cases
+                </span>
+                <p className="mt-1.5 text-xl font-semibold tabular-nums text-ink group-hover:text-gold-hover">
+                  {folder.case_count}
+                </p>
+              </Link>
+
               <div className="rounded-xl border border-border bg-canvas/55 p-4 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
-                    Assigned Case Manager
+                    Case Manager
                   </span>
                   <FolderKanban className="h-3.5 w-3.5 text-gold-hover" />
                 </div>
                 {folder.assigned_case_manager ? (
-                  <div className="mt-2">
-                    <p className="font-semibold text-ink">
-                      {folder.assigned_case_manager.full_name}
-                    </p>
-                    {folder.assigned_case_manager.staff_code && (
-                      <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                        {folder.assigned_case_manager.staff_code}
-                      </p>
-                    )}
-                  </div>
+                  <Link
+                    href={`/case-managers/${folder.assigned_case_manager.user_id}`}
+                    className="mt-1.5 block truncate font-semibold text-ink hover:text-gold-hover"
+                  >
+                    {folder.assigned_case_manager.full_name}
+                  </Link>
                 ) : (
-                  <p className="mt-2 text-ink-muted">No Case Manager assigned yet.</p>
+                  <p className="mt-1.5 text-ink-muted">Unassigned</p>
                 )}
               </div>
 
               <div className="rounded-xl border border-border bg-canvas/55 p-4 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
-                    Invited Arbitrator (Sec 12(1) Gate)
+                    Arbitrator
                   </span>
                   <ShieldCheck className="h-3.5 w-3.5 text-gold-hover" />
                 </div>
                 {folder.assigned_arbitrator ? (
-                  <div className="mt-2">
-                    <p className="font-semibold text-ink">
-                      {folder.assigned_arbitrator.full_name}
-                    </p>
-                    {folder.assigned_arbitrator.staff_code && (
-                      <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                        {folder.assigned_arbitrator.staff_code}
-                      </p>
-                    )}
-                  </div>
+                  <Link
+                    href={`/platform-users/arbitrators/${folder.assigned_arbitrator.user_id}`}
+                    className="mt-1.5 block truncate font-semibold text-ink hover:text-gold-hover"
+                  >
+                    {folder.assigned_arbitrator.full_name}
+                  </Link>
                 ) : (
-                  <p className="mt-2 text-ink-muted">No Arbitrator invited yet.</p>
+                  <p className="mt-1.5 text-ink-muted">Not invited yet</p>
                 )}
               </div>
             </div>
@@ -369,20 +386,23 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
       {/* Linked Batches */}
       <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
         <div className="border-b border-border px-5 py-4">
-          <h3 className="text-sm font-semibold text-ink">
+          <h2 className="text-sm font-semibold text-ink">
             Linked import batches ({folder.batches.length})
-          </h3>
+          </h2>
         </div>
 
         {folder.batches.length === 0 ? (
-          <div className="px-6 py-10 text-center text-xs text-ink-muted">
-            No import batches are linked to this folder yet.
+          <div className="px-6 py-12 text-center">
+            <FileSpreadsheet className="mx-auto h-6 w-6 text-ink-muted" />
+            <p className="mt-2.5 text-xs text-ink-muted">
+              No import batches are linked to this folder yet.
+            </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div data-lenis-prevent className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-border bg-canvas/55 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                <tr className="border-b border-border bg-canvas/70 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   <th className="px-5 py-3">Batch</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Rows</th>
@@ -414,7 +434,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
                       <td className="px-4 py-3.5 text-right tabular-nums">
                         {b.total_rows}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-medium tabular-nums">
+                      <td className="px-4 py-3.5 text-right font-semibold tabular-nums">
                         {b.created_cases_count}
                       </td>
                       <td className="px-5 py-3.5 text-right">
@@ -465,42 +485,40 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
         <div className="space-y-3.5 text-xs">
           {assignError && <AlertBanner variant="error" message={assignError} />}
 
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-ink-muted">
-              {optionsLoading
-                ? "Loading active staff & arbitrators…"
-                : "Select by name & staff code"}
-            </span>
-            <button
-              type="button"
-              onClick={() => setManualUuidMode((prev) => !prev)}
-              className="text-[11px] font-medium text-gold-hover hover:underline cursor-pointer"
-            >
-              {manualUuidMode ? "Use name dropdowns" : "Paste UUID manually"}
-            </button>
-          </div>
+          {directoryFailed && (
+            <AlertBanner
+              variant="info"
+              message="Could not load the directory. Enter the account ID manually below."
+            />
+          )}
 
-          {canAssignCm && (
-            manualUuidMode ? (
+          {canAssignCm &&
+            (directoryFailed ? (
               <Input
-                label="Case Manager user ID (UUID)"
-                placeholder="Paste active CM UUID"
+                label="Case Manager account ID"
+                placeholder="Paste active CM ID"
                 value={cmId}
                 onChange={(e) => setCmId(e.target.value)}
                 className="font-mono text-xs"
               />
             ) : (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink">
+                <label
+                  htmlFor={cmSelectId}
+                  className="mb-1.5 block text-xs font-semibold text-ink"
+                >
                   Case Manager
                 </label>
                 <select
+                  id={cmSelectId}
                   value={cmId}
                   disabled={optionsLoading}
                   onChange={(e) => setCmId(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold"
+                  className="h-10.5 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
                 >
-                  <option value="">Unchanged / None</option>
+                  <option value="">
+                    {optionsLoading ? "Loading…" : "Unchanged / None"}
+                  </option>
                   {selectedCmOutsideList && (
                     <option value={cmId}>
                       {folder.assigned_case_manager?.full_name ?? "Current CM"}
@@ -514,30 +532,35 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
                   ))}
                 </select>
               </div>
-            )
-          )}
+            ))}
 
-          {canAssignArb && (
-            manualUuidMode ? (
+          {canAssignArb &&
+            (directoryFailed ? (
               <Input
-                label="Arbitrator user ID (UUID)"
-                placeholder="Paste empanelled Arbitrator UUID"
+                label="Arbitrator account ID"
+                placeholder="Paste empanelled Arbitrator ID"
                 value={arbId}
                 onChange={(e) => setArbId(e.target.value)}
                 className="font-mono text-xs"
               />
             ) : (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink">
+                <label
+                  htmlFor={arbSelectId}
+                  className="mb-1.5 block text-xs font-semibold text-ink"
+                >
                   Arbitrator
                 </label>
                 <select
+                  id={arbSelectId}
                   value={arbId}
                   disabled={optionsLoading}
                   onChange={(e) => setArbId(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold"
+                  className="h-10.5 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
                 >
-                  <option value="">Unchanged / None</option>
+                  <option value="">
+                    {optionsLoading ? "Loading…" : "Unchanged / None"}
+                  </option>
                   {selectedArbOutsideList && (
                     <option value={arbId}>
                       {folder.assigned_arbitrator?.full_name ??
@@ -553,8 +576,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
                   ))}
                 </select>
               </div>
-            )
-          )}
+            ))}
 
           <Checkbox
             checked={cascade}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import Link from "next/link";
 import {
   ArrowLeft,
+  Download,
   FileSpreadsheet,
   FolderArchive,
   RefreshCw,
@@ -43,6 +44,7 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
   const [messages, setMessages] = useState<ImportMessageResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
+  const [downloadingReport, setDownloadingReport] = useState(false);
 
   // Resubmit state
   const [replacementExcel, setReplacementExcel] = useState<File | null>(null);
@@ -106,6 +108,27 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
       return;
     }
     setReplacementZip(picked);
+  }
+
+  async function handleDownloadReport() {
+    if (!batch) return;
+    setDownloadingReport(true);
+    try {
+      const blob = await caseImportsApi.downloadValidationReport(batchId, "csv");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${batch.batch_code}_validation_report.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Downloaded validation report.");
+    } catch (err) {
+      toast.error(parseApiError(err).message);
+    } finally {
+      setDownloadingReport(false);
+    }
   }
 
   async function handleResubmit() {
@@ -218,20 +241,38 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
               <h1 className="mt-1.5 text-xl font-medium tracking-[-0.02em] text-ink sm:text-[24px]">
                 {batch.file_name}
               </h1>
-              {batch.zip_file_name && (
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  Archive: {batch.zip_file_name}
-                </p>
-              )}
+              <p className="mt-0.5 text-xs text-ink-muted">
+                {[
+                  batch.zip_file_name ? `Archive: ${batch.zip_file_name}` : null,
+                  batch.assigned_case_manager_name
+                    ? `Assigned reviewer: ${batch.assigned_case_manager_name}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void loadAll()}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Refresh</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {batch.total_rows > 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={downloadingReport}
+                  onClick={() => void handleDownloadReport()}
+                >
+                  <Download className="h-3.5 w-3.5 text-gold-hover" />
+                  <span>Report (CSV)</span>
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadAll()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Refresh</span>
+              </Button>
+            </div>
           </div>
 
           <dl className="mt-5 grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-canvas/50 sm:grid-cols-5 sm:divide-x sm:divide-y-0">
@@ -296,7 +337,7 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
             </h2>
             <p className="mt-0.5 text-xs text-ink-muted">
               Attach replacement files to resolve validation errors or missing
-              Loan_ID PDFs.
+              PDFs. Name PDFs as <span className="font-mono text-ink">loanid.pdf</span>.
             </p>
           </div>
 
@@ -392,7 +433,7 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
                   <th className="px-4 py-3">Loan ID &amp; Borrower</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">PDF Match</th>
-                  <th className="px-5 py-3">Issues</th>
+                  <th className="px-5 py-3">Issues &amp; Warnings</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/80">
@@ -406,6 +447,7 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
                     label: pKey,
                     variant: "neutral" as const,
                   };
+                  const warnings = r.verification_warnings ?? [];
                   return (
                     <tr key={r.id}>
                       <td className="px-5 py-3 font-mono text-[11px] text-ink-muted">
@@ -435,10 +477,23 @@ export function OrgBulkRequestDetailClient({ batchId }: { batchId: string }) {
                           {pMeta.label}
                         </Badge>
                       </td>
-                      <td className="px-5 py-3 text-[11px] text-red-700">
-                        {r.errors.length === 0
-                          ? "—"
-                          : r.errors.map((e) => `${e.field}: ${e.message}`).join("; ")}
+                      <td className="px-5 py-3 text-[11px]">
+                        {r.errors.length === 0 && warnings.length === 0 ? (
+                          <span className="text-ink-muted/60">—</span>
+                        ) : (
+                          <div className="space-y-0.5">
+                            {r.errors.map((e, i) => (
+                              <p key={`e-${i}`} className="text-red-700">
+                                {e.field}: {e.message}
+                              </p>
+                            ))}
+                            {warnings.map((w, i) => (
+                              <p key={`w-${i}`} className="text-amber-700">
+                                {w.field}: {w.message}
+                              </p>
+                            ))}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

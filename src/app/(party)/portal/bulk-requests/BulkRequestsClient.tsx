@@ -213,8 +213,8 @@ export function BulkRequestsClient() {
             Bulk case requests
           </h1>
           <p className="mt-1 text-[13.5px] text-ink-muted">
-            Submit Sheet1 spreadsheets and optional document ZIP archives for
-            IIDRC verification.
+            Submit Sheet1 spreadsheets and document ZIP archives for IIDRC
+            verification.
           </p>
         </div>
 
@@ -270,12 +270,13 @@ export function BulkRequestsClient() {
       )}
 
       <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
+        <div className="flex flex-col justify-between gap-1 border-b border-border px-5 py-4 sm:flex-row sm:items-center">
           <h2 className="text-sm font-semibold text-ink">
             Submitted requests ({total})
           </h2>
           <span className="text-[11px] text-ink-muted">
-            PDF filenames should start with Loan_ID (e.g., LN100234_SOA.pdf)
+            Name each PDF as <span className="font-mono text-ink">loanid.pdf</span>{" "}
+            (e.g., LN100234.pdf)
           </span>
         </div>
 
@@ -455,6 +456,11 @@ export function BulkRequestsClient() {
                 ? `${zipFile.name} (${formatFileSize(zipFile.size)})`
                 : `Optional documents ZIP (up to ${MAX_ZIP_UPLOAD_MB} MB)`}
             </p>
+            <p className="mt-1 text-[11px] text-ink-muted">
+              Name PDFs as <span className="font-mono text-ink">loanid.pdf</span>.
+              Multi-doc cases also support <span className="font-mono">loanid/DocType.pdf</span>{" "}
+              or <span className="font-mono">loanid__DocType.pdf</span>.
+            </p>
             <Button
               type="button"
               variant="secondary"
@@ -468,7 +474,7 @@ export function BulkRequestsClient() {
 
           <Input
             label="Notes for IIDRC registry (optional)"
-            placeholder="Any context on loan documents or coborrowers"
+            placeholder="Any context on loan documents or co-borrowers"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />

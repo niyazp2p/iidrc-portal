@@ -7,19 +7,25 @@ import {
   Archive,
   ArrowLeft,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   Eye,
+  FileCheck2,
   FolderArchive,
   Lock,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
   RefreshCw,
   RotateCcw,
   ScanSearch,
+  Search,
   Send,
   Upload,
+  UserPlus,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,7 +46,9 @@ import {
   useInvalidateImports,
   useZipReport,
 } from "@/hooks/useCaseImports";
+import { useCaseManagersList } from "@/hooks/useCaseManagers";
 import { useJobStatus } from "@/hooks/useJobStatus";
+import { useArbitratorsList } from "@/hooks/usePlatformUsers";
 import { caseImportsApi } from "@/lib/api/caseImports";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
 import {
@@ -52,8 +60,8 @@ import {
   ROW_STATUS_META,
   ZIP_ARTIFACT_STATUS_META,
 } from "@/lib/caseImports";
-import { JOB_VIEW_PERMISSIONS } from "@/lib/navigation";
 import { EASE_SLEEK } from "@/lib/motion";
+import { JOB_VIEW_PERMISSIONS } from "@/lib/navigation";
 import { cn, formatFileSize, formatIST, formatISTDate } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import type {
@@ -68,6 +76,8 @@ import { isJobActive } from "@/types/jobs";
 
 type WorkbenchTab = "rows" | "zip" | "messages";
 const ROWS_PAGE_SIZE = 25;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ROW_STATUS_TABS: Array<{ value: "" | CaseImportRowStatus; label: string }> = [
   { value: "", label: "All rows" },
@@ -89,6 +99,7 @@ const PDF_MATCH_FILTERS: Array<{ value: "" | RowPdfMatchStatus; label: string }>
 
 export function BatchDetailClient({ batchId }: { batchId: string }) {
   const zipInputRef = useRef<HTMLInputElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const invalidateImports = useInvalidateImports();
 
   const hasPermission = useAuthStore((s) => s.hasPermission);
@@ -97,9 +108,22 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
 
   const canRead = hasAnyPermission(
     "imports:batch:read",
+    "imports:batch:read:assigned",
     "imports:batch:confirm",
     "client:org:read"
   );
+  const canReview = hasAnyPermission(
+    "imports:batch:read",
+    "imports:batch:confirm",
+    "imports:batch:review:assigned"
+  );
+  const canRequestChanges = hasAnyPermission(
+    "imports:batch:confirm",
+    "imports:batch:review:assigned"
+  );
+  const canAssignManager = hasPermission("cases:assign:manager");
+  const canReadManagers = hasPermission("staff:cm:read");
+  const canBrowseArbs = hasPermission("users:arbitrators:manage");
   const canEditRow = hasPermission("imports:row:edit");
   const canConfirm = hasPermission("imports:batch:confirm");
   const canArchive = hasPermission("imports:batch:archive");
@@ -108,17 +132,31 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
   const isStaff = hasRole("SUPER_ADMIN", "ADMIN", "CASE_MANAGER");
 
   const [tab, setTab] = useState<WorkbenchTab>("rows");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [rowStatusFilter, setRowStatusFilter] = useState<"" | CaseImportRowStatus>("");
   const [pdfMatchFilter, setPdfMatchFilter] = useState<"" | RowPdfMatchStatus>("");
   const [rowPage, setRowPage] = useState(0);
 
   const [revalidating, setRevalidating] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [downloadingReport, setDownloadingReport] = useState<"csv" | "json" | null>(
+    null
+  );
   const [verificationReport, setVerificationReport] =
     useState<BatchVerificationReportResponse | null>(null);
   const [actionError, setActionError] = useState<ApiError | null>(null);
 
-  // Confirm & Folder modal state
+  // Assign Case Manager modal
+  const [assignCmOpen, setAssignCmOpen] = useState(false);
+  const [cmManualMode, setCmManualMode] = useState(false);
+  const [cmSearch, setCmSearch] = useState("");
+  const [debouncedCmSearch, setDebouncedCmSearch] = useState("");
+  const [selectedCmId, setSelectedCmId] = useState("");
+  const [assignCmReason, setAssignCmReason] = useState("");
+  const [assignCmError, setAssignCmError] = useState<string | null>(null);
+  const [assignCmStatus, setAssignCmStatus] = useState<ButtonStatus>("idle");
+
+  // Confirm & Folder modal
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [folders, setFolders] = useState<BulkCaseFolderSummary[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState("");
@@ -134,7 +172,6 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
   const [confirmStatus, setConfirmStatus] = useState<ButtonStatus>("idle");
   const [confirmTaskId, setConfirmTaskId] = useState<string | null>(null);
 
-  // Review / Archive / Restore modals
   const [reasonModal, setReasonModal] = useState<
     null | "archive" | "restore" | "request-changes" | "reject"
   >(null);
@@ -146,7 +183,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
   const [editError, setEditError] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState<ButtonStatus>("idle");
 
-  // ZIP upload & preview state
+  // ZIP upload & preview
   const [zipFile, setZipFile] = useState<File | null>(null);
   const [zipPct, setZipPct] = useState(0);
   const [zipUploading, setZipUploading] = useState(false);
@@ -155,12 +192,33 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
     null
   );
 
-  // Messages thread state
+  // Messages
   const [messages, setMessages] = useState<ImportMessageResponse[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [msgBody, setMsgBody] = useState("");
   const [msgInternal, setMsgInternal] = useState(false);
   const [msgSending, setMsgSending] = useState(false);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onMouseDown(e: MouseEvent) {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as Node)
+      ) {
+        setMoreOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreOpen(false);
+    }
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
 
   const batchQuery = useImportBatch(batchId, canRead);
   const batch = batchQuery.data;
@@ -181,6 +239,26 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
     canRead && tab === "zip" && Boolean(batch)
   );
 
+  const cmListQuery = useCaseManagersList(
+    {
+      status: "ACTIVE",
+      search: assignCmOpen ? debouncedCmSearch || undefined : undefined,
+      limit: 50,
+      offset: 0,
+    },
+    (assignCmOpen || confirmOpen) && canReadManagers
+  );
+
+  const arbListQuery = useArbitratorsList(
+    {
+      empanelment_status: "ACTIVE",
+      is_active: true,
+      limit: 50,
+      offset: 0,
+    },
+    confirmOpen && canBrowseArbs
+  );
+
   const confirmJob = useJobStatus({
     taskId: confirmTaskId,
     enabled: Boolean(confirmTaskId && canPollJobs),
@@ -190,6 +268,12 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
     taskId: zipTaskId,
     enabled: Boolean(zipTaskId && canPollJobs),
   });
+
+  useEffect(() => {
+    if (!assignCmOpen || cmManualMode || !canReadManagers) return;
+    const t = setTimeout(() => setDebouncedCmSearch(cmSearch.trim()), 250);
+    return () => clearTimeout(t);
+  }, [cmSearch, assignCmOpen, cmManualMode, canReadManagers]);
 
   const loadMessages = useCallback(async () => {
     setMessagesLoading(true);
@@ -254,7 +338,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           href="/imports"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink"
         >
-          <ArrowLeft strokeWidth={1.5} className="h-3.5 w-3.5" />
+          <ArrowLeft strokeWidth={1.6} className="h-3.5 w-3.5" />
           <span>Back to imports</span>
         </Link>
         <AlertBanner
@@ -279,13 +363,78 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
   const rows = rowsQuery.data?.items ?? [];
   const totalRows = rowsQuery.data?.total ?? 0;
   const totalRowPages = Math.max(1, Math.ceil(totalRows / ROWS_PAGE_SIZE));
+  const managers = cmListQuery.data?.items ?? [];
+  const arbitrators = arbListQuery.data?.items ?? [];
+
+  function openAssignCmModal() {
+    setCmManualMode(!canReadManagers);
+    setCmSearch("");
+    setDebouncedCmSearch("");
+    setSelectedCmId(currentBatch.assigned_case_manager_id ?? "");
+    setAssignCmReason("");
+    setAssignCmError(null);
+    setAssignCmStatus("idle");
+    setAssignCmOpen(true);
+  }
+
+  async function handleAssignManager() {
+    if (!UUID_RE.test(selectedCmId.trim())) {
+      setAssignCmError(
+        cmManualMode
+          ? "Enter a valid Case Manager account ID."
+          : "Select an active Case Manager from the list."
+      );
+      return;
+    }
+    if (assignCmReason.trim().length < 3) {
+      setAssignCmError("Provide a brief reason (at least 3 characters).");
+      return;
+    }
+    setAssignCmError(null);
+    setAssignCmStatus("loading");
+    try {
+      const updated = await caseImportsApi.assignManager(batchId, {
+        case_manager_id: selectedCmId.trim(),
+        reason: assignCmReason.trim(),
+      });
+      invalidateImports(batchId);
+      setAssignCmStatus("success");
+      toast.success(
+        `Assigned to ${updated.assigned_case_manager_name ?? "Case Manager"}.`
+      );
+      setTimeout(() => setAssignCmOpen(false), 240);
+    } catch (err) {
+      setAssignCmStatus("idle");
+      setAssignCmError(parseApiError(err).message);
+    }
+  }
+
+  async function handleDownloadReport(format: "csv" | "json") {
+    setDownloadingReport(format);
+    try {
+      const blob = await caseImportsApi.downloadValidationReport(batchId, format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${currentBatch.batch_code}_validation_report.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${format.toUpperCase()} validation report.`);
+    } catch (err) {
+      toast.error(parseApiError(err).message);
+    } finally {
+      setDownloadingReport(null);
+    }
+  }
 
   async function openConfirmModal() {
     setAllowPartial(currentBatch.invalid_rows > 0);
     setAllowMissingPdfs((currentBatch.missing_pdf_count ?? 0) > 0);
     setSelectedFolderId(currentBatch.folder_id ?? "");
     setNewFolderName("");
-    setCaseManagerId("");
+    setCaseManagerId(currentBatch.assigned_case_manager_id ?? "");
     setArbitratorId("");
     setConfirmReason("");
     setConfirmStatus("idle");
@@ -358,7 +507,6 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
       setEditError("Invalid JSON syntax.");
       return;
     }
-
     setEditError(null);
     setEditStatus("loading");
     try {
@@ -521,6 +669,80 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
     },
   }[reasonModal ?? "archive"];
 
+  const overflowActions: Array<{
+    label: string;
+    icon: typeof RefreshCw;
+    danger?: boolean;
+    disabled?: boolean;
+    onClick: () => void;
+  }> = [];
+
+  if (canReview && !isArchived && !isRejected) {
+    overflowActions.push({
+      label: revalidating ? "Revalidating…" : "Revalidate rows",
+      icon: RefreshCw,
+      disabled: revalidating,
+      onClick: () => void handleRevalidate(),
+    });
+  }
+  if (canRead && currentBatch.total_rows > 0) {
+    overflowActions.push({
+      label:
+        downloadingReport === "csv" ? "Downloading CSV…" : "Download CSV report",
+      icon: Download,
+      disabled: downloadingReport !== null,
+      onClick: () => void handleDownloadReport("csv"),
+    });
+    overflowActions.push({
+      label:
+        downloadingReport === "json"
+          ? "Downloading JSON…"
+          : "Download JSON report",
+      icon: Download,
+      disabled: downloadingReport !== null,
+      onClick: () => void handleDownloadReport("json"),
+    });
+  }
+  if (canRequestChanges && !isArchived && !isRejected && !inFlight) {
+    overflowActions.push({
+      label: "Request changes from org",
+      icon: MessageSquare,
+      onClick: () => setReasonModal("request-changes"),
+    });
+  }
+  if (canConfirm && !isArchived && !isRejected && !inFlight) {
+    overflowActions.push({
+      label: "Reject batch",
+      icon: XCircle,
+      danger: true,
+      onClick: () => setReasonModal("reject"),
+    });
+  }
+  if (canArchive && !isArchived) {
+    overflowActions.push({
+      label: "Archive batch",
+      icon: Archive,
+      onClick: () => setReasonModal("archive"),
+    });
+  }
+  if (canArchive && isArchived) {
+    overflowActions.push({
+      label: "Restore batch",
+      icon: RotateCcw,
+      onClick: () => setReasonModal("restore"),
+    });
+  }
+
+  function jumpToRowFilter(
+    nextStatus: "" | CaseImportRowStatus,
+    nextPdf: "" | RowPdfMatchStatus = ""
+  ) {
+    setTab("rows");
+    setRowStatusFilter(nextStatus);
+    setPdfMatchFilter(nextPdf);
+    setRowPage(0);
+  }
+
   return (
     <div className="space-y-6">
       <div className="space-y-4">
@@ -528,7 +750,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           href="/imports"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink"
         >
-          <ArrowLeft strokeWidth={1.5} className="h-3.5 w-3.5" />
+          <ArrowLeft strokeWidth={1.6} className="h-3.5 w-3.5" />
           <span>Back to batches</span>
         </Link>
 
@@ -557,16 +779,18 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                     </Badge>
                   )}
                 </div>
-                <h2 className="text-xl font-medium tracking-[-0.02em] text-ink sm:text-[24px]">
+                <h1 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-[24px]">
                   {currentBatch.file_name}
-                </h2>
+                </h1>
                 <p className="text-xs text-ink-muted">
                   {[
                     currentBatch.client_org_name
                       ? `${currentBatch.client_org_name} (${currentBatch.client_org_code ?? ""})`
                       : null,
+                    currentBatch.assigned_case_manager_name
+                      ? `CM: ${currentBatch.assigned_case_manager_name}`
+                      : "CM: Unassigned",
                     `Uploaded ${formatIST(currentBatch.created_at)}`,
-                    `Updated ${formatIST(currentBatch.updated_at)}`,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -575,10 +799,10 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                   <div className="pt-1">
                     <Link
                       href={`/imports/folders/${currentBatch.folder_id}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-gold-hover hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-gold-hover hover:underline"
                     >
                       <span>
-                        Folder: {currentBatch.folder_code ?? currentBatch.folder_id}
+                        Folder: {currentBatch.folder_code ?? "View folder"}
                         {currentBatch.folder_name
                           ? ` — ${currentBatch.folder_name}`
                           : ""}
@@ -589,137 +813,178 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                 )}
               </div>
 
+              {/* Clean 1 + 2 + Overflow Action Bar */}
               <div className="flex flex-wrap items-center gap-2">
-                {!isArchived && !isRejected && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={revalidating}
-                      loadingText="Checking…"
-                      onClick={() => void handleRevalidate()}
-                    >
-                      <RefreshCw strokeWidth={1.5} className="h-3.5 w-3.5" />
-                      <span>Revalidate</span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={verifying}
-                      loadingText="Verifying…"
-                      onClick={() => void handleVerifyExcelVsZip()}
-                    >
-                      <ScanSearch strokeWidth={1.5} className="h-3.5 w-3.5" />
-                      <span>Verify Excel vs. ZIP</span>
-                    </Button>
-                  </>
-                )}
-
-                {canConfirm && !isArchived && !isRejected && !inFlight && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setReasonModal("request-changes")}
-                    >
-                      <span>Request changes</span>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setReasonModal("reject")}
-                    >
-                      <XCircle
-                        strokeWidth={1.5}
-                        className="h-3.5 w-3.5 text-red-700"
-                      />
-                      <span>Reject</span>
-                    </Button>
-                    {currentBatch.valid_rows > 0 && (
-                      <Button size="sm" onClick={() => void openConfirmModal()}>
-                        <CheckCircle2
-                          strokeWidth={1.6}
-                          className="h-3.5 w-3.5"
-                        />
-                        <span>Confirm &amp; create cases</span>
-                      </Button>
-                    )}
-                  </>
-                )}
-
-                {canArchive && !isArchived && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setReasonModal("archive")}
-                  >
-                    <Archive strokeWidth={1.5} className="h-3.5 w-3.5" />
-                    <span>Archive</span>
-                  </Button>
-                )}
-
-                {canArchive && isArchived && (
+                {canAssignManager && !isArchived && !isRejected && (
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setReasonModal("restore")}
+                    onClick={openAssignCmModal}
                   >
-                    <RotateCcw strokeWidth={1.5} className="h-3.5 w-3.5" />
-                    <span>Restore</span>
+                    <UserPlus
+                      strokeWidth={1.6}
+                      className="h-3.5 w-3.5 text-gold-hover"
+                    />
+                    <span>
+                      {currentBatch.assigned_case_manager_id
+                        ? "Reassign CM"
+                        : "Assign CM"}
+                    </span>
                   </Button>
+                )}
+
+                {canReview && !isArchived && !isRejected && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={verifying}
+                    loadingText="Verifying…"
+                    onClick={() => void handleVerifyExcelVsZip()}
+                  >
+                    <ScanSearch strokeWidth={1.6} className="h-3.5 w-3.5" />
+                    <span>Verify Excel vs. ZIP</span>
+                  </Button>
+                )}
+
+                {canConfirm &&
+                  !isArchived &&
+                  !isRejected &&
+                  !inFlight &&
+                  currentBatch.valid_rows > 0 && (
+                    <Button size="sm" onClick={() => void openConfirmModal()}>
+                      <CheckCircle2 strokeWidth={1.7} className="h-3.5 w-3.5" />
+                      <span>Confirm &amp; create cases</span>
+                    </Button>
+                  )}
+
+                {overflowActions.length > 0 && (
+                  <div ref={moreMenuRef} className="relative">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen}
+                      onClick={() => setMoreOpen((v) => !v)}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                      <span>More</span>
+                    </Button>
+                    <AnimatePresence>
+                      {moreOpen && (
+                        <motion.div
+                          role="menu"
+                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                          transition={{ duration: 0.14, ease: EASE_SLEEK }}
+                          className="absolute right-0 z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-border bg-surface p-1.5 shadow-xl ring-1 ring-ink/[0.05]"
+                        >
+                          {overflowActions.map((act) => {
+                            const Icon = act.icon;
+                            return (
+                              <button
+                                key={act.label}
+                                type="button"
+                                role="menuitem"
+                                disabled={act.disabled}
+                                onClick={() => {
+                                  setMoreOpen(false);
+                                  act.onClick();
+                                }}
+                                className={cn(
+                                  "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer",
+                                  act.danger
+                                    ? "text-red-700 hover:bg-red-50"
+                                    : "text-ink hover:bg-canvas"
+                                )}
+                              >
+                                <Icon strokeWidth={1.6} className="h-3.5 w-3.5" />
+                                <span>{act.label}</span>
+                              </button>
+                            );
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
                 )}
               </div>
             </div>
 
-            <dl className="mt-6 grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-canvas/50 sm:grid-cols-6 sm:divide-x sm:divide-y-0">
-              <div className="p-4">
+            {/* Interactive KPI Strip (click to filter rows!) */}
+            <dl className="mt-6 grid grid-cols-2 divide-y divide-border overflow-hidden rounded-xl border border-border bg-canvas/55 sm:grid-cols-6 sm:divide-x sm:divide-y-0">
+              <button
+                type="button"
+                onClick={() => jumpToRowFilter("", "")}
+                className="p-4 text-left transition-colors hover:bg-surface cursor-pointer"
+              >
                 <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Total rows
                 </dt>
-                <dd className="mt-1 text-xl font-medium tabular-nums text-ink">
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-ink">
                   {currentBatch.total_rows}
                 </dd>
-              </div>
-              <div className="p-4">
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToRowFilter("VALID", "")}
+                className="p-4 text-left transition-colors hover:bg-surface cursor-pointer"
+              >
                 <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Valid
                 </dt>
-                <dd className="mt-1 text-xl font-medium tabular-nums text-emerald-700">
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-emerald-700">
                   {currentBatch.valid_rows}
                 </dd>
-              </div>
-              <div className="p-4">
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToRowFilter("INVALID", "")}
+                className="p-4 text-left transition-colors hover:bg-surface cursor-pointer"
+              >
                 <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Invalid
                 </dt>
-                <dd className="mt-1 text-xl font-medium tabular-nums text-red-700">
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-red-700">
                   {currentBatch.invalid_rows}
                 </dd>
-              </div>
-              <div className="p-4">
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToRowFilter("", "MISSING_PDF")}
+                className="p-4 text-left transition-colors hover:bg-surface cursor-pointer"
+              >
                 <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Missing PDFs
                 </dt>
-                <dd className="mt-1 text-xl font-medium tabular-nums text-amber-700">
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-amber-700">
                   {currentBatch.missing_pdf_count ?? 0}
                 </dd>
-              </div>
-              <div className="p-4">
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("zip")}
+                className="p-4 text-left transition-colors hover:bg-surface cursor-pointer"
+              >
                 <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Orphan PDFs
                 </dt>
-                <dd className="mt-1 text-xl font-medium tabular-nums text-ink-muted">
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-ink-muted">
                   {currentBatch.orphan_pdf_count ?? 0}
                 </dd>
-              </div>
-              <div className="p-4">
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToRowFilter("IMPORTED", "")}
+                className="p-4 text-left transition-colors hover:bg-surface cursor-pointer"
+              >
                 <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Cases created
                 </dt>
-                <dd className="mt-1 text-xl font-medium tabular-nums text-ink">
+                <dd className="mt-1 text-xl font-semibold tabular-nums text-ink">
                   {currentBatch.created_cases_count}
                 </dd>
-              </div>
+              </button>
             </dl>
           </div>
         </section>
@@ -732,7 +997,6 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           message={currentBatch.error_summary}
         />
       )}
-
       {currentBatch.rejection_reason && (
         <AlertBanner
           variant="error"
@@ -740,7 +1004,6 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           message={currentBatch.rejection_reason}
         />
       )}
-
       {verificationReport && (
         <AlertBanner
           variant={
@@ -754,7 +1017,6 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           onDismiss={() => setVerificationReport(null)}
         />
       )}
-
       {actionError && (
         <AlertBanner
           variant="error"
@@ -764,7 +1026,6 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           onDismiss={() => setActionError(null)}
         />
       )}
-
       {confirmJob.data && (
         <AlertBanner
           variant={
@@ -784,6 +1045,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
         />
       )}
 
+      {/* Workbench Tabs */}
       <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
         <div
           role="tablist"
@@ -805,7 +1067,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
                 className={cn(
-                  "relative inline-flex items-center gap-1.5 px-3.5 py-3.5 text-xs font-medium transition-colors cursor-pointer",
+                  "relative inline-flex items-center gap-1.5 px-3.5 py-3.5 text-xs font-semibold transition-colors cursor-pointer",
                   active ? "text-ink" : "text-ink-muted hover:text-ink"
                 )}
               >
@@ -817,7 +1079,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                   <motion.span
                     layoutId="import-workbench-tab"
                     transition={{ duration: 0.22, ease: EASE_SLEEK }}
-                    className="absolute inset-x-1 bottom-0 h-[2px] rounded-full bg-gold"
+                    className="absolute inset-x-1 bottom-0 h-[2.5px] rounded-full bg-gold"
                   />
                 )}
               </button>
@@ -849,7 +1111,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                         className={cn(
                           "shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer",
                           active
-                            ? "border-gold/40 bg-gold-soft text-ink"
+                            ? "border-gold/45 bg-gold-soft font-semibold text-ink"
                             : "border-border bg-surface text-ink-muted hover:text-ink"
                         )}
                       >
@@ -887,10 +1149,10 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                 </div>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
+                  <div data-lenis-prevent className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-border bg-canvas/55 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                        <tr className="border-b border-border bg-canvas/70 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                           <th className="px-5 py-3">Row</th>
                           <th className="px-4 py-3">Loan ID &amp; Borrower</th>
                           <th className="px-4 py-3">Status</th>
@@ -992,7 +1254,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                                 {r.created_case_id ? (
                                   <Link
                                     href={`/cases/${r.created_case_id}`}
-                                    className="inline-flex items-center gap-1 font-medium text-gold-hover hover:underline"
+                                    className="inline-flex items-center gap-1 font-semibold text-gold-hover hover:underline"
                                   >
                                     <span>View case</span>
                                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -1025,7 +1287,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                   </div>
 
                   {totalRowPages > 1 && (
-                    <div className="flex items-center justify-between border-t border-border bg-canvas/50 px-5 py-3 text-xs text-ink-muted">
+                    <div className="flex items-center justify-between border-t border-border bg-canvas/55 px-5 py-3 text-xs text-ink-muted">
                       <span className="tabular-nums">
                         Page {rowPage + 1} of {totalRowPages}
                       </span>
@@ -1073,20 +1335,23 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                       className="sr-only"
                       onChange={handleZipSelect}
                     />
-                    <div className="flex items-center gap-2 text-sm font-medium text-ink">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-ink">
                       <FolderArchive
-                        strokeWidth={1.5}
+                        strokeWidth={1.6}
                         className="h-4 w-4 text-gold-hover"
                       />
                       <span>
                         {zipFile
                           ? `${zipFile.name} (${formatFileSize(zipFile.size)})`
-                          : "Upload documents ZIP for Loan_ID matching"}
+                          : "Upload documents ZIP for Loan ID matching"}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Max {MAX_ZIP_UPLOAD_MB} MB · PDF, DOC/DOCX, JPG, PNG ·
-                      SHA-256 verified on upload.
+                      Name PDFs as{" "}
+                      <span className="font-mono text-ink">loanid.pdf</span>{" "}
+                      (e.g., LN100234.pdf). Multi-doc batches also support{" "}
+                      <span className="font-mono">CASEID/DocType.pdf</span>. Max{" "}
+                      {MAX_ZIP_UPLOAD_MB} MB.
                     </p>
                   </div>
 
@@ -1163,13 +1428,29 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                           className="flex flex-col gap-1.5 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
                         >
                           <div className="min-w-0">
-                            <p className="truncate font-medium text-ink">
-                              {art.original_filename ?? art.entry_name}
-                            </p>
-                            <p className="text-[11px] text-ink-muted tabular-nums">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="truncate font-semibold text-ink">
+                                {art.original_filename ?? art.entry_name}
+                              </p>
+                              {art.doc_type_label && (
+                                <Badge variant="neutral" size="sm">
+                                  {art.doc_type_label}
+                                </Badge>
+                              )}
+                              {art.pdf_text_verified && (
+                                <Badge variant="success" size="sm">
+                                  <FileCheck2 className="mr-1 h-2.5 w-2.5" />
+                                  Text verified
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-[11px] tabular-nums text-ink-muted">
                               {art.matched_loan_id
                                 ? `Loan: ${art.matched_loan_id}`
-                                : "Unmatched"}{" "}
+                                : "Unmatched"}
+                              {art.relative_folder
+                                ? ` · Folder: ${art.relative_folder}`
+                                : ""}{" "}
                               · {formatFileSize(size)} ·{" "}
                               {formatISTDate(art.created_at)}
                             </p>
@@ -1198,7 +1479,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                             {art.matched_case_id && (
                               <Link
                                 href={`/cases/${art.matched_case_id}`}
-                                className="text-[11px] font-medium text-gold-hover hover:underline"
+                                className="text-[11px] font-semibold text-gold-hover hover:underline"
                               >
                                 Case
                               </Link>
@@ -1278,6 +1559,12 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
                   rows={3}
                   value={msgBody}
                   onChange={(e) => setMsgBody(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      void handleSendMessage();
+                    }
+                  }}
                   placeholder="Write a message about missing rows, PDFs, or folder allocation…"
                   className="w-full rounded-xl border border-border bg-surface p-3 text-xs text-ink outline-none focus:border-gold"
                 />
@@ -1309,6 +1596,163 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
         </AnimatePresence>
       </section>
 
+      {/* Assign Case Manager Modal */}
+      <Modal
+        open={assignCmOpen}
+        onClose={
+          assignCmStatus === "loading" ? () => {} : () => setAssignCmOpen(false)
+        }
+        title={
+          currentBatch.assigned_case_manager_id
+            ? "Reassign Case Manager"
+            : "Assign Case Manager"
+        }
+        subtitle="The assigned Case Manager can inspect rows, verify Excel vs. ZIP, and request changes."
+        size="md"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={assignCmStatus === "loading"}
+              onClick={() => setAssignCmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              status={assignCmStatus}
+              loadingText="Assigning…"
+              successText="Assigned"
+              onClick={() => void handleAssignManager()}
+            >
+              Save assignment
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {assignCmError && <AlertBanner variant="error" message={assignCmError} />}
+
+          {!cmManualMode && canReadManagers ? (
+            <div className="space-y-2.5">
+              <span className="block text-xs font-semibold text-ink">
+                Select Case Manager <span className="text-gold">*</span>
+              </span>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                <input
+                  type="text"
+                  value={cmSearch}
+                  disabled={assignCmStatus !== "idle"}
+                  onChange={(e) => setCmSearch(e.target.value)}
+                  placeholder="Search by name, staff ID, or department…"
+                  className="h-10 w-full rounded-xl border border-border bg-canvas pl-8.5 pr-3 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
+                />
+              </div>
+              <div
+                data-lenis-prevent
+                className="max-h-[220px] divide-y divide-border/80 overflow-y-auto rounded-xl border border-border bg-canvas/40"
+              >
+                {cmListQuery.isLoading ? (
+                  <div className="space-y-2 p-3">
+                    <Skeleton className="h-10 w-full rounded-lg" />
+                    <Skeleton className="h-10 w-full rounded-lg" />
+                  </div>
+                ) : cmListQuery.error ? (
+                  <div className="p-4 text-center text-xs text-ink-muted">
+                    Could not load managers.{" "}
+                    <button
+                      type="button"
+                      onClick={() => setCmManualMode(true)}
+                      className="font-semibold text-ink underline cursor-pointer"
+                    >
+                      Enter ID manually
+                    </button>
+                  </div>
+                ) : managers.length === 0 ? (
+                  <div className="p-5 text-center text-xs text-ink-muted">
+                    No active Case Managers found.
+                  </div>
+                ) : (
+                  managers.map((cm) => {
+                    const selected = selectedCmId === cm.user_id;
+                    return (
+                      <button
+                        key={cm.user_id}
+                        type="button"
+                        disabled={assignCmStatus !== "idle"}
+                        onClick={() => {
+                          setSelectedCmId(cm.user_id);
+                          setAssignCmError(null);
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors cursor-pointer",
+                          selected ? "bg-gold-soft/75" : "hover:bg-surface"
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-ink">
+                            {cm.full_name}{" "}
+                            {cm.staff_code && (
+                              <span className="font-mono text-[10px] font-normal text-ink-muted">
+                                {cm.staff_code}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[10px] tabular-nums text-ink-muted">
+                            Load: {cm.total_active}/{cm.max_active_cases} (
+                            {cm.utilization_pct}%)
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                            selected
+                              ? "border-gold bg-gold text-white"
+                              : "border-border bg-surface text-transparent"
+                          )}
+                        >
+                          <Check strokeWidth={2.2} className="h-2.5 w-2.5" />
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          ) : (
+            <Input
+              label="Case Manager account ID"
+              required
+              placeholder="Paste active Case Manager ID"
+              value={selectedCmId}
+              onChange={(e) => setSelectedCmId(e.target.value)}
+              className="font-mono text-xs"
+            />
+          )}
+
+          <div>
+            <label
+              htmlFor="assign-cm-reason"
+              className="mb-1.5 block text-xs font-semibold text-ink"
+            >
+              Reason / instructions <span className="text-gold">*</span>
+            </label>
+            <textarea
+              id="assign-cm-reason"
+              rows={3}
+              value={assignCmReason}
+              disabled={assignCmStatus !== "idle"}
+              onChange={(e) => setAssignCmReason(e.target.value)}
+              placeholder="e.g., Please verify Excel rows and match PDFs before confirmation"
+              className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Inline Row Editor Drawer */}
       <Modal
         open={Boolean(editingRow)}
         onClose={editStatus === "loading" ? () => {} : () => setEditingRow(null)}
@@ -1353,6 +1797,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
         </div>
       </Modal>
 
+      {/* Confirm & Create Cases Modal (Zero-UUID Dropdowns) */}
       <Modal
         open={confirmOpen}
         onClose={
@@ -1399,13 +1844,13 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
 
           {folders.length > 0 && (
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-ink">
+              <label className="mb-1.5 block text-xs font-semibold text-ink">
                 Existing folder
               </label>
               <select
                 value={selectedFolderId}
                 onChange={(e) => setSelectedFolderId(e.target.value)}
-                className="h-10 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold"
+                className="h-10.5 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
               >
                 <option value="">Auto-create new folder</option>
                 {folders.map((f) => (
@@ -1427,37 +1872,80 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Input
-              label="Case Manager UUID (optional)"
-              placeholder="UUID"
-              value={caseManagerId}
-              onChange={(e) => setCaseManagerId(e.target.value)}
-              className="font-mono text-xs"
-            />
-            <Input
-              label="Arbitrator UUID (optional)"
-              placeholder="UUID"
-              value={arbitratorId}
-              onChange={(e) => setArbitratorId(e.target.value)}
-              className="font-mono text-xs"
-            />
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-ink">
+                Case Manager (optional)
+              </label>
+              {canReadManagers ? (
+                <select
+                  value={caseManagerId}
+                  onChange={(e) => setCaseManagerId(e.target.value)}
+                  className="h-10.5 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
+                >
+                  <option value="">Auto / Unassigned</option>
+                  {managers.map((cm) => (
+                    <option key={cm.user_id} value={cm.user_id}>
+                      {cm.full_name}
+                      {cm.staff_code ? ` · ${cm.staff_code}` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  placeholder="Account ID"
+                  value={caseManagerId}
+                  onChange={(e) => setCaseManagerId(e.target.value)}
+                  className="font-mono text-xs"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-ink">
+                Arbitrator (optional)
+              </label>
+              {canBrowseArbs ? (
+                <select
+                  value={arbitratorId}
+                  onChange={(e) => setArbitratorId(e.target.value)}
+                  className="h-10.5 w-full rounded-xl border border-border bg-canvas px-3 text-xs text-ink outline-none focus:border-gold focus:bg-surface"
+                >
+                  <option value="">None / Invite later</option>
+                  {arbitrators.map((arb) => (
+                    <option key={arb.user_id} value={arb.user_id}>
+                      {arb.full_name}
+                      {arb.staff_code ? ` · ${arb.staff_code}` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  placeholder="Account ID"
+                  value={arbitratorId}
+                  onChange={(e) => setArbitratorId(e.target.value)}
+                  className="font-mono text-xs"
+                />
+              )}
+            </div>
           </div>
 
-          <Checkbox
-            checked={allowPartial}
-            onChange={(e) => setAllowPartial(e.target.checked)}
-            label="Allow partial import (skip invalid rows)"
-          />
-          <Checkbox
-            checked={allowMissingPdfs}
-            onChange={(e) => setAllowMissingPdfs(e.target.checked)}
-            label="Allow missing PDFs"
-          />
-          <Checkbox
-            checked={registerImmediately}
-            onChange={(e) => setRegisterImmediately(e.target.checked)}
-            label="Register cases immediately at Stage 01"
-          />
+          <div className="space-y-2 rounded-xl border border-border bg-canvas/55 p-3">
+            <Checkbox
+              checked={allowPartial}
+              onChange={(e) => setAllowPartial(e.target.checked)}
+              label="Allow partial import (skip invalid rows)"
+            />
+            <Checkbox
+              checked={allowMissingPdfs}
+              onChange={(e) => setAllowMissingPdfs(e.target.checked)}
+              label="Allow missing PDFs"
+            />
+            <Checkbox
+              checked={registerImmediately}
+              onChange={(e) => setRegisterImmediately(e.target.checked)}
+              label="Register cases immediately at Stage 01"
+            />
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
@@ -1487,9 +1975,7 @@ export function BatchDetailClient({ batchId }: { batchId: string }) {
         subtitle={reasonModalMeta.subtitle}
         confirmLabel={reasonModalMeta.confirmLabel}
         confirmVariant={reasonModalMeta.variant}
-        minLength={
-          reasonModal === "request-changes" || reasonModal === "reject" ? 5 : 3
-        }
+        minLength={3}
         maxLength={2000}
         onConfirm={handleReasonAction}
       />

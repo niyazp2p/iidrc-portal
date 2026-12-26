@@ -7,14 +7,46 @@ import {
   Inbox,
   LayoutGrid,
   Receipt,
+  Scale3DIcon,
   ScrollText,
   TableProperties,
+  Truck,
   User2Icon,
   Users,
 } from "lucide-react";
 import type { BadgeVariant } from "@/components/ui";
 import type { JobStatus } from "@/types/jobs";
 import type { PermissionCode, RoleCode, UserProfile } from "@/types/rbac";
+
+const UUID_LIKE_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SEGMENT_LABELS: Record<string, string> = {
+  dashboard: "Overview",
+  cases: "Cases",
+  "review-queue": "Review Queue",
+  new: "New Case",
+  imports: "Bulk Cases",
+  folders: "Folders",
+  vendors: "Courier Vendors",
+  vendor: "Vendor Portal",
+  "case-managers": "Case Managers",
+  team: "Team Workload",
+  "platform-users": "Platform Users",
+  orgs: "Organizations",
+  arbitrators: "Arbitrators",
+  leads: "Inquiries",
+  hearings: "Hearings",
+  mis: "Reports",
+  billing: "Billing",
+  users: "Users & Staff",
+  audit: "Audit Log",
+};
+
+export interface BreadcrumbItem {
+  label: string;
+  href?: string;
+}
 
 export interface NavItem {
   id: string;
@@ -34,6 +66,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   ARBITRATOR: "Arbitrator",
   CLAIMANT: "Claimant",
   RESPONDENT: "Borrower",
+  COURIER_VENDOR: "Courier Vendor",
 };
 
 export const ROLE_BADGE_VARIANTS: Record<RoleCode, BadgeVariant> = {
@@ -43,6 +76,7 @@ export const ROLE_BADGE_VARIANTS: Record<RoleCode, BadgeVariant> = {
   ARBITRATOR: "gold",
   CLAIMANT: "neutral",
   RESPONDENT: "neutral",
+  COURIER_VENDOR: "info",
 };
 
 export const DASHBOARD_NAV_ITEMS: NavItem[] = [
@@ -97,17 +131,28 @@ export const DASHBOARD_NAV_ITEMS: NavItem[] = [
   },
   {
     id: "imports",
-    label: "Bulk Upload",
+    label: "Bulk Cases",
     href: "/imports",
     icon: TableProperties,
     group: "Operations",
     description: "Excel and CSV imports with document ZIP matching",
     anyPermission: [
       "imports:batch:read",
+      "imports:batch:read:assigned",
       "imports:batch:upload",
       "imports:request:read:own",
       "imports:request:create",
     ],
+    ready: true,
+  },
+  {
+    id: "vendors",
+    label: "Courier Vendors",
+    href: "/vendors",
+    icon: Truck,
+    group: "Operations",
+    description: "Onboarded notice couriers, KYC compliance, and POD tracking",
+    anyPermission: ["vendors:read", "vendors:manage"],
     ready: true,
   },
   {
@@ -145,6 +190,16 @@ export const DASHBOARD_NAV_ITEMS: NavItem[] = [
     ready: true,
   },
   {
+    id: "arbitrator-tracker",
+    label: "Arbitrator Tracker",
+    href: "/arbitrators",
+    icon: Scale3DIcon,
+    group: "Administration",
+    description: "Panel utilization, Section 12(1) disclosures, and assignment counts",
+    anyPermission: ["users:arbitrators:manage"],
+    ready: true,
+  },
+  {
     id: "users",
     label: "Users & Staff",
     href: "/users",
@@ -175,6 +230,7 @@ export const DASHBOARD_NAV_ITEMS: NavItem[] = [
 export const JOB_VIEW_PERMISSIONS: PermissionCode[] = [
   "audit:logs:read",
   "imports:batch:read",
+  "imports:batch:read:assigned",
   "cases:read:all",
 ];
 
@@ -253,9 +309,51 @@ export function getNavGroupsForUser(
   return groups;
 }
 
+export function getBreadcrumbsForPath(pathname: string): BreadcrumbItem[] {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments.length === 0 || (segments.length === 1 && segments[0] === "dashboard")) {
+    return [{ label: "Overview" }];
+  }
+
+  const crumbs: BreadcrumbItem[] = [];
+  let acc = "";
+
+  segments.forEach((seg, idx) => {
+    acc += `/${seg}`;
+    const isLast = idx === segments.length - 1;
+    let label = SEGMENT_LABELS[seg];
+
+    if (!label) {
+      if (UUID_LIKE_RE.test(seg)) {
+        const prev = segments[idx - 1];
+        if (prev === "imports") label = "Import Batch";
+        else if (prev === "folders") label = "Bulk Folder";
+        else if (prev === "cases") label = "Case Detail";
+        else if (prev === "vendors") label = "Vendor Detail";
+        else if (prev === "orgs") label = "Organization";
+        else if (prev === "arbitrators") label = "Arbitrator";
+        else if (prev === "case-managers") label = "Case Manager";
+        else label = "Detail";
+      } else {
+        label = seg
+          .split("-")
+          .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+          .join(" ");
+      }
+    }
+
+    crumbs.push(isLast ? { label } : { label, href: acc });
+  });
+
+  return crumbs;
+}
+
 export function getPageTitleForPath(pathname: string): string {
   if (pathname.startsWith("/panel")) return "Neutral Panel";
   if (pathname.startsWith("/portal")) return "Case Portal";
+  if (pathname.startsWith("/vendors/")) return "Vendor Detail";
+  if (pathname === "/vendors") return "Courier Vendors";
+  if (pathname.startsWith("/vendor")) return "Vendor Portal";
   if (pathname === "/cases/new") return "New Case";
   if (pathname === "/cases/review-queue") return "Review Queue";
   if (pathname.startsWith("/cases/")) return "Case Detail";
@@ -264,7 +362,8 @@ export function getPageTitleForPath(pathname: string): string {
   if (pathname.startsWith("/platform-users/orgs/")) return "Organization";
   if (pathname.startsWith("/platform-users/arbitrators/")) return "Arbitrator";
   if (pathname.startsWith("/platform-users")) return "Platform Users";
-  if (pathname === "/imports") return "Bulk Upload";
+  if (pathname === "/imports") return "Bulk Cases";
+  if (pathname.startsWith("/imports/folders/")) return "Bulk Folder";
   if (pathname.startsWith("/imports/")) return "Import Batch";
   const match = DASHBOARD_NAV_ITEMS.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)

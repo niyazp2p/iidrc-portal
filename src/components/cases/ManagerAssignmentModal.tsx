@@ -1,17 +1,47 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Search } from "lucide-react";
-import { AlertBanner, Button, Input, Skeleton, type ButtonStatus } from "@/components/ui";
+import { useEffect, useId, useState } from "react";
+import { Check, RotateCcw, Search, UserCheck, X } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  Input,
+  Skeleton,
+  type ButtonStatus,
+} from "@/components/ui";
 import { useCaseManagersList } from "@/hooks/useCaseManagers";
 import { casesApi } from "@/lib/api/cases";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
 import { isValidUuid } from "@/lib/cases";
+import { getInitials } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import type { CaseManagerListItem } from "@/types/caseManagers";
 import type { AssignmentRole } from "@/types/cases";
 import { Modal } from "./Modal";
+
+const ROLE_CARDS: Array<{
+  value: AssignmentRole;
+  title: string;
+  description: string;
+}> = [
+  {
+    value: "PRIMARY",
+    title: "Primary Manager",
+    description: "Main owner responsible for stage progress & deadlines.",
+  },
+  {
+    value: "CO_MANAGER",
+    title: "Co-Manager",
+    description: "Supports coordination alongside the primary manager.",
+  },
+];
+
+function getShortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 2) return fullName.trim();
+  return `${parts[0]} ${parts[parts.length - 1]}`;
+}
 
 export function ManagerAssignmentModal({
   open,
@@ -26,6 +56,7 @@ export function ManagerAssignmentModal({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const reasonId = useId();
   const canReadManagers = useAuthStore((s) => s.hasPermission("staff:cm:read"));
 
   const [manualMode, setManualMode] = useState(false);
@@ -68,6 +99,7 @@ export function ManagerAssignmentModal({
     isLoading: cmLoading,
     isFetching: cmFetching,
     error: cmError,
+    refetch: refetchManagers,
   } = useCaseManagersList(
     {
       status: "ACTIVE",
@@ -79,13 +111,14 @@ export function ManagerAssignmentModal({
   );
 
   const managers = cmList?.items ?? [];
+  const totalManagers = cmList?.total ?? managers.length;
 
   async function handleSubmit() {
     const errs: Record<string, string> = {};
     if (!isValidUuid(managerId)) {
       errs.managerId = manualMode
-        ? "Enter a valid Case Manager user UUID."
-        : "Select an active Case Manager from the list.";
+        ? "Please enter a valid Case Manager account ID."
+        : "Please select an active Case Manager from the list.";
     }
     if (reason.trim().length < 3) {
       errs.reason = "Provide a brief reason (at least 3 characters).";
@@ -118,6 +151,14 @@ export function ManagerAssignmentModal({
     }
   }
 
+  const submitLabel = selectedManager
+    ? mode === "assign"
+      ? `Assign ${getShortName(selectedManager.full_name)}`
+      : `Reassign to ${getShortName(selectedManager.full_name)}`
+    : mode === "assign"
+      ? "Assign manager"
+      : "Reassign primary";
+
   return (
     <Modal
       open={open}
@@ -128,7 +169,7 @@ export function ManagerAssignmentModal({
       subtitle={
         mode === "assign"
           ? "Pick an active case manager to handle this proceeding."
-          : "Replaces the current primary manager and preserves the previous record in history."
+          : "Replaces the current primary manager and keeps the previous record in history."
       }
       size="md"
       footer={
@@ -144,11 +185,12 @@ export function ManagerAssignmentModal({
           <Button
             size="sm"
             status={status}
-            loadingText="Saving..."
+            disabled={!managerId.trim()}
+            loadingText="Saving…"
             successText="Updated"
             onClick={() => void handleSubmit()}
           >
-            {mode === "assign" ? "Assign manager" : "Reassign primary"}
+            {submitLabel}
           </Button>
         </>
       }
@@ -163,38 +205,116 @@ export function ManagerAssignmentModal({
           />
         )}
 
-        {/* Picker or Manual UUID fallback */}
-        {!manualMode && canReadManagers ? (
+        {/* Selected Manager Card */}
+        {selectedManager && !manualMode ? (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink">
-                Select manager <span className="text-gold">*</span>
-              </span>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-ink">Selected manager</span>
               <button
                 type="button"
+                disabled={status !== "idle"}
                 onClick={() => {
-                  setManualMode(true);
-                  setFieldErrors((prev) => ({ ...prev, managerId: "" }));
+                  setSelectedManager(null);
+                  setManagerId("");
                 }}
-                className="text-[11px] font-medium text-ink-muted underline decoration-border underline-offset-4 transition-colors hover:text-ink cursor-pointer"
+                className="text-xs font-medium text-gold-hover underline decoration-gold/50 underline-offset-4 hover:text-ink disabled:opacity-50 cursor-pointer"
               >
-                Enter UUID manually
+                Change manager
               </button>
+            </div>
+
+            <div className="flex items-start gap-3 rounded-2xl border border-gold/45 bg-gold-soft/45 p-3.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111214] text-xs font-semibold text-white">
+                {getInitials(selectedManager.full_name)}
+              </span>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {selectedManager.full_name}
+                  </p>
+                  {selectedManager.staff_code && (
+                    <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
+                      {selectedManager.staff_code}
+                    </span>
+                  )}
+                </div>
+                {(selectedManager.designation || selectedManager.department) && (
+                  <p className="mt-0.5 truncate text-xs text-ink-muted">
+                    {[selectedManager.designation, selectedManager.department]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
+                <p className="mt-1 text-[11px] font-medium tabular-nums text-ink-muted">
+                  Active load:{" "}
+                  <span className="text-ink">
+                    {selectedManager.total_active} /{" "}
+                    {selectedManager.max_active_cases}
+                  </span>{" "}
+                  ({selectedManager.utilization_pct}%)
+                </p>
+              </div>
+
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gold text-white">
+                <UserCheck strokeWidth={2} className="h-3.5 w-3.5" />
+              </span>
+            </div>
+
+            {(!selectedManager.is_available_for_assignment ||
+              selectedManager.utilization_pct >= 100) && (
+              <AlertBanner
+                variant="warning"
+                message={
+                  !selectedManager.is_available_for_assignment &&
+                  selectedManager.utilization_pct >= 100
+                    ? `${selectedManager.full_name} is marked unavailable and is at ${selectedManager.utilization_pct}% capacity.`
+                    : !selectedManager.is_available_for_assignment
+                      ? `${selectedManager.full_name} is currently marked unavailable for new cases.`
+                      : `${selectedManager.full_name} is at ${selectedManager.utilization_pct}% capacity (${selectedManager.total_active}/${selectedManager.max_active_cases}).`
+                }
+              />
+            )}
+          </div>
+        ) : !manualMode && canReadManagers ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-ink">
+                Select manager <span className="text-gold">*</span>
+              </span>
+              {!cmLoading && !cmError && (
+                <span className="tabular-nums text-[11px] text-ink-muted">
+                  {totalManagers} {totalManagers === 1 ? "manager" : "managers"}
+                </span>
+              )}
             </div>
 
             <div className="relative">
               <Search
-                strokeWidth={1.5}
+                strokeWidth={1.6}
                 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
               />
               <input
-                type="search"
+                type="text"
                 value={searchInput}
                 disabled={status !== "idle"}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search by name, staff ID, or department"
-                className="h-10 w-full rounded-xl border border-border bg-canvas pl-8.5 pr-3 text-xs text-ink placeholder:text-ink-muted/60 outline-none transition focus:border-gold focus:bg-surface"
+                placeholder="Search by name, staff ID, or department…"
+                className="h-10 w-full rounded-xl border border-border bg-canvas pl-9 pr-8.5 text-xs font-medium text-ink placeholder:font-normal placeholder:text-ink-muted/65 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15"
               />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedSearch("");
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-border/60 hover:text-ink cursor-pointer"
+                >
+                  <X strokeWidth={1.75} className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <div
@@ -211,8 +331,25 @@ export function ManagerAssignmentModal({
                   <Skeleton className="h-11 w-full rounded-lg" />
                 </div>
               ) : cmError ? (
-                <div className="p-4 text-center text-xs text-ink-muted">
-                  Could not load active managers. Switch to manual UUID entry.
+                <div className="space-y-2 p-4 text-center text-xs text-ink-muted">
+                  <p>Could not load active managers right now.</p>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void refetchManagers()}
+                      className="inline-flex items-center gap-1 font-semibold text-ink underline underline-offset-4 hover:text-gold-hover cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualMode(true)}
+                      className="font-medium text-ink-muted underline underline-offset-4 hover:text-ink cursor-pointer"
+                    >
+                      Enter ID manually
+                    </button>
+                  </div>
                 </div>
               ) : managers.length === 0 ? (
                 <div className="p-5 text-center text-xs text-ink-muted">
@@ -244,9 +381,7 @@ export function ManagerAssignmentModal({
                       }}
                       className={cn(
                         "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors cursor-pointer",
-                        selected
-                          ? "bg-gold-soft/75"
-                          : "hover:bg-surface"
+                        selected ? "bg-gold-soft/75" : "hover:bg-surface"
                       )}
                     >
                       <div className="min-w-0 flex-1">
@@ -265,7 +400,7 @@ export function ManagerAssignmentModal({
                                 : "bg-amber-500"
                             )}
                           />
-                          <span className="truncate font-medium text-ink">
+                          <span className="truncate font-semibold text-ink">
                             {cm.full_name}
                           </span>
                           {cm.staff_code && (
@@ -287,7 +422,7 @@ export function ManagerAssignmentModal({
                         <div className="text-right tabular-nums">
                           <p
                             className={cn(
-                              "text-[11px] font-medium",
+                              "text-[11px] font-semibold",
                               overloaded
                                 ? "text-red-700"
                                 : highLoad
@@ -310,7 +445,7 @@ export function ManagerAssignmentModal({
                               : "border-border bg-surface text-transparent"
                           )}
                         >
-                          <Check strokeWidth={2.2} className="h-2.5 w-2.5" />
+                          <Check strokeWidth={2.3} className="h-2.5 w-2.5" />
                         </span>
                       </div>
                     </button>
@@ -324,44 +459,33 @@ export function ManagerAssignmentModal({
                 {fieldErrors.managerId}
               </p>
             )}
-
-            {selectedManager &&
-              (!selectedManager.is_available_for_assignment ||
-                selectedManager.utilization_pct >= 100) && (
-                <AlertBanner
-                  variant="warning"
-                  message={
-                    !selectedManager.is_available_for_assignment &&
-                    selectedManager.utilization_pct >= 100
-                      ? `${selectedManager.full_name} is marked unavailable and is at ${selectedManager.utilization_pct}% capacity.`
-                      : !selectedManager.is_available_for_assignment
-                        ? `${selectedManager.full_name} is currently marked unavailable for new cases.`
-                        : `${selectedManager.full_name} is at ${selectedManager.utilization_pct}% capacity (${selectedManager.total_active}/${selectedManager.max_active_cases}).`
-                  }
-                />
-              )}
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-3">
+            {!canReadManagers && (
+              <AlertBanner
+                variant="info"
+                message="Your role cannot browse the Case Manager directory. Paste the manager's account ID below."
+              />
+            )}
             {canReadManagers && (
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => setManualMode(false)}
-                  className="text-[11px] font-medium text-gold-hover underline decoration-gold/60 underline-offset-4 cursor-pointer"
+                  className="text-xs font-medium text-gold-hover underline decoration-gold/60 underline-offset-4 cursor-pointer"
                 >
-                  Browse active managers
+                  Back to manager directory
                 </button>
               </div>
             )}
             <Input
-              label="Case Manager user ID"
+              label="Case Manager account ID"
               required
-              placeholder="Paste active Case Manager UUID"
+              placeholder="Paste active Case Manager account ID"
               value={managerId}
               error={fieldErrors.managerId}
               disabled={status !== "idle"}
-              hint="Use the manager's account UUID (users.id)."
               className="font-mono text-xs"
               onChange={(e) => {
                 setManagerId(e.target.value);
@@ -373,36 +497,53 @@ export function ManagerAssignmentModal({
           </div>
         )}
 
+        {/* Tactile Role Cards (Assign Mode Only) */}
         {mode === "assign" && (
-          <div>
-            <label
-              htmlFor="assign-role"
-              className="mb-1.5 block text-xs font-medium text-ink"
-            >
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-ink">
               Assignment role
-            </label>
-            <select
-              id="assign-role"
-              value={role}
-              disabled={status !== "idle"}
-              onChange={(e) => setRole(e.target.value as AssignmentRole)}
-              className="h-11 w-full rounded-xl border border-border bg-canvas px-3.5 text-sm text-ink outline-none focus:border-gold focus:bg-surface"
-            >
-              <option value="PRIMARY">Primary Manager</option>
-              <option value="CO_MANAGER">Co-Manager</option>
-            </select>
+            </span>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ROLE_CARDS.map((card) => {
+                const active = role === card.value;
+                return (
+                  <button
+                    key={card.value}
+                    type="button"
+                    disabled={status !== "idle"}
+                    onClick={() => setRole(card.value)}
+                    className={cn(
+                      "rounded-xl border p-3 text-left transition-all cursor-pointer disabled:opacity-60",
+                      active
+                        ? "border-gold bg-gold-soft/55 ring-2 ring-gold/15"
+                        : "border-border bg-canvas/50 hover:border-ink/25 hover:bg-surface"
+                    )}
+                  >
+                    <p className="text-xs font-semibold text-ink">
+                      {card.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
+                      {card.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
+        {/* Reason */}
         <div>
-          <label
-            htmlFor="assign-reason"
-            className="mb-1.5 block text-xs font-medium text-ink"
-          >
-            Reason <span className="text-gold">*</span>
-          </label>
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <label htmlFor={reasonId} className="font-semibold text-ink">
+              Reason <span className="text-gold">*</span>
+            </label>
+            <span className="tabular-nums text-[10.5px] text-ink-muted">
+              {reason.length} / 1000
+            </span>
+          </div>
           <textarea
-            id="assign-reason"
+            id={reasonId}
             rows={3}
             maxLength={1000}
             value={reason}
@@ -414,7 +555,7 @@ export function ManagerAssignmentModal({
               }
             }}
             placeholder="e.g., Balancing active workload across team"
-            className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/55 outline-none focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15"
+            className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 outline-none focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15"
           />
           {fieldErrors.reason && (
             <p className="pt-1 text-[11px] font-medium text-red-600">

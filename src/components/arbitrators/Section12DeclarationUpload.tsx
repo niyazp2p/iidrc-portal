@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { motion } from "motion/react";
-import { FileText, ShieldCheck, Upload, X } from "lucide-react";
+import { CheckCircle2, FileText, ShieldCheck, Upload, X } from "lucide-react";
 import { AlertBanner, Button, type ButtonStatus } from "@/components/ui";
 import { useInvalidateArbitrators } from "@/hooks/useArbitrators";
 import { arbitratorsApi } from "@/lib/api/arbitrators";
@@ -27,10 +27,7 @@ export interface Section12DeclarationUploadProps {
 
 async function computeFileSha256(file: File): Promise<string | null> {
   try {
-    if (
-      typeof window === "undefined" ||
-      !window.crypto?.subtle?.digest
-    ) {
+    if (typeof window === "undefined" || !window.crypto?.subtle?.digest) {
       return null;
     }
     const buffer = await file.arrayBuffer();
@@ -169,6 +166,9 @@ export function Section12DeclarationUpload({
       {/* Dropzone */}
       <div>
         <div
+          onClick={() => {
+            if (!file && !isLocked) inputRef.current?.click();
+          }}
           onDragOver={(e) => {
             e.preventDefault();
             if (!isLocked) setDragActive(true);
@@ -180,13 +180,14 @@ export function Section12DeclarationUpload({
           onDrop={handleDrop}
           className={cn(
             "relative rounded-2xl border border-dashed p-5 text-center transition-colors duration-150 sm:p-6",
+            !file && !isLocked && "cursor-pointer",
             dragActive
               ? "border-gold bg-gold-soft/55"
               : fileError
                 ? "border-red-300 bg-red-50/30"
                 : file
-                  ? "border-gold/45 bg-canvas/80"
-                  : "border-border bg-canvas/60 hover:border-gold/55",
+                  ? "border-gold/50 bg-canvas/85"
+                  : "border-border bg-canvas/60 hover:border-gold/60 hover:bg-surface",
             isLocked && "opacity-65"
           )}
         >
@@ -202,65 +203,76 @@ export function Section12DeclarationUpload({
 
           {file ? (
             <div className="flex flex-col gap-3 text-left sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-start gap-3">
-                <FileText
-                  strokeWidth={1.5}
-                  className="mt-0.5 h-5 w-5 shrink-0 text-gold-hover"
-                />
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-hover">
+                  <FileText strokeWidth={1.65} className="h-5 w-5" />
+                </div>
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold text-ink">
                     {file.name}
                   </p>
-                  <p className="mt-0.5 text-[11px] tabular-nums text-ink-muted">
-                    {formatFileSize(file.size)}
-                    {hashing && " · Calculating fingerprint..."}
-                  </p>
-                  {localHash && (
-                    <p
-                      className="mt-1 truncate font-mono text-[10px] text-ink-muted"
-                      title={localHash}
-                    >
-                      SHA-256: {localHash}
-                    </p>
-                  )}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-ink-muted">
+                    <span>{formatFileSize(file.size)}</span>
+                    {hashing && <span>· Checking file…</span>}
+                    {localHash && (
+                      <span
+                        title={`SHA-256: ${localHash}`}
+                        className="inline-flex items-center gap-1 font-medium text-emerald-700"
+                      >
+                        <CheckCircle2 strokeWidth={1.75} className="h-3 w-3" />
+                        Ready &amp; verified
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               {!isLocked && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFile(null);
-                    setLocalHash(null);
-                    setFileError(null);
-                  }}
-                  aria-label="Remove selected file"
-                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1 self-start rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-muted transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                >
-                  <X strokeWidth={1.6} className="h-3.5 w-3.5" />
-                  <span>Remove</span>
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => inputRef.current?.click()}
+                    className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink transition-colors hover:border-gold/55 cursor-pointer"
+                  >
+                    Replace
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFile(null);
+                      setLocalHash(null);
+                      setFileError(null);
+                    }}
+                    aria-label="Remove selected file"
+                    className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-muted transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                  >
+                    <X strokeWidth={1.6} className="h-3.5 w-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
               )}
             </div>
           ) : (
             <div className="flex flex-col items-center">
-              <Upload
-                strokeWidth={1.5}
-                className="h-6 w-6 text-ink-muted"
-              />
-              <p className="mt-2.5 text-xs font-medium text-ink">
-                Drop your signed Section 12(1) PDF here
+              <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink-muted">
+                <Upload strokeWidth={1.6} className="h-4.5 w-4.5" />
+              </div>
+              <p className="mt-3 text-xs font-semibold text-ink">
+                Drop your signed Section 12(1) PDF here, or click to browse
               </p>
               <p className="mt-1 text-[11px] text-ink-muted">
-                PDF only · Maximum {MAX_DECLARATION_MB} MB
+                PDF only · Up to {MAX_DECLARATION_MB} MB
               </p>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
                 disabled={isLocked}
-                onClick={() => inputRef.current?.click()}
-                className="mt-4"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inputRef.current?.click();
+                }}
+                className="mt-3.5"
               >
                 Choose PDF file
               </Button>
@@ -295,12 +307,12 @@ export function Section12DeclarationUpload({
           value={disclosureNotes}
           disabled={isLocked}
           onChange={(e) => setDisclosureNotes(e.target.value)}
-          placeholder="Note any disclosures under Section 12(1), or leave blank if none."
-          className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/55 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60"
+          placeholder="Note any disclosures under Section 12(1), or leave blank if you have no conflicts…"
+          className="w-full resize-none rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 outline-none transition focus:border-gold focus:bg-surface focus:ring-3 focus:ring-gold/15 disabled:opacity-60"
         />
         <p className="mt-1.5 text-[11px] text-ink-muted">
-          Once submitted, this declaration is locked and shared with both sides
-          automatically.
+          Once submitted, this declaration is locked and automatically shared
+          with both the claimant and borrower.
         </p>
       </div>
 
@@ -308,7 +320,7 @@ export function Section12DeclarationUpload({
       {btnStatus === "loading" && uploadPct > 0 && (
         <div className="space-y-1">
           <div className="flex justify-between text-[10px] tabular-nums text-ink-muted">
-            <span>Uploading declaration...</span>
+            <span>Uploading declaration…</span>
             <span>{uploadPct}%</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-border/80">
@@ -328,11 +340,11 @@ export function Section12DeclarationUpload({
           size="md"
           status={btnStatus}
           disabled={disabled || !file || hashing}
-          loadingText="Submitting..."
+          loadingText="Submitting…"
           successText="Signed & unlocked"
           onClick={() => void handleSubmit()}
         >
-          <ShieldCheck strokeWidth={1.6} className="h-4 w-4" />
+          <ShieldCheck strokeWidth={1.7} className="h-4 w-4" />
           <span>Sign &amp; unlock Vault</span>
         </Button>
       </div>

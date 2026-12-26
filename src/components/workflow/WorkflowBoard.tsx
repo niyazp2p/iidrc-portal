@@ -6,11 +6,13 @@ import {
   ArrowRight,
   Check,
   FileText,
+  ListChecks,
   Lock,
   Minus,
   Play,
   ShieldAlert,
   SkipForward,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -24,13 +26,13 @@ import { ReasonModal } from "@/components/cases/ReasonModal";
 import { useInvalidateWorkflow, useWorkflow } from "@/hooks/useWorkflow";
 import { parseApiError, type ApiError } from "@/lib/api/errors";
 import { workflowApi } from "@/lib/api/workflow";
+import { EASE_SLEEK } from "@/lib/motion";
+import { cn, formatIST, formatISTDate } from "@/lib/utils";
 import {
   getSlaBadgeInfo,
   getStageMeta,
   STAGE_CATALOG_META,
 } from "@/lib/workflow";
-import { EASE_SLEEK } from "@/lib/motion";
-import { cn, formatIST, formatISTDate } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import type { CaseStatus } from "@/types/cases";
 import type { WorkflowOverviewResponse } from "@/types/workflow";
@@ -93,6 +95,14 @@ export function WorkflowBoard({
     !isCaseArchived &&
     (!caseStatus || caseStatus === "REGISTERED" || caseStatus === "PAUSED");
 
+  function jumpToStage(stageNo: number) {
+    setView("stages");
+    setTimeout(() => {
+      const el = document.getElementById(`workflow-stage-${stageNo}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+  }
+
   async function handleInitialize() {
     setActionError(null);
     setInitStatus("loading");
@@ -153,7 +163,7 @@ export function WorkflowBoard({
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-20 w-full rounded-xl" />
+        <Skeleton className="h-24 w-full rounded-2xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
@@ -173,7 +183,7 @@ export function WorkflowBoard({
           <button
             type="button"
             onClick={() => void refetch()}
-            className="font-medium underline decoration-gold underline-offset-4 cursor-pointer"
+            className="font-semibold underline decoration-gold underline-offset-4 cursor-pointer"
           >
             Retry
           </button>
@@ -195,8 +205,11 @@ export function WorkflowBoard({
           />
         )}
 
-        <div className="rounded-2xl border border-dashed border-border bg-canvas/55 px-5 py-9 text-center sm:px-8">
-          <p className="text-sm font-semibold text-ink">
+        <div className="rounded-2xl border border-dashed border-border bg-canvas/60 px-5 py-10 text-center sm:px-8">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface text-gold-hover">
+            <ListChecks strokeWidth={1.6} className="h-5 w-5" />
+          </div>
+          <p className="mt-3 text-sm font-semibold text-ink">
             Workflow not started yet
           </p>
           <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted">
@@ -217,11 +230,11 @@ export function WorkflowBoard({
               <Button
                 size="md"
                 status={initStatus}
-                loadingText="Initializing..."
+                loadingText="Initializing…"
                 successText="Initialized"
                 onClick={() => void handleInitialize()}
               >
-                <Play strokeWidth={1.6} className="h-3.5 w-3.5" />
+                <Play strokeWidth={1.65} className="h-3.5 w-3.5" />
                 <span>Initialize 11-stage workflow</span>
               </Button>
             </div>
@@ -229,18 +242,18 @@ export function WorkflowBoard({
         </div>
 
         {/* Compact stage preview grid */}
-        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
           {Object.values(STAGE_CATALOG_META).map((meta) => (
             <div key={meta.stageNo} className="bg-surface px-4 py-3 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-semibold text-ink-muted">
+                <span className="font-mono text-[10.5px] font-semibold text-ink-muted">
                   {String(meta.stageNo).padStart(2, "0")}
                 </span>
-                <span className="text-[10px] tabular-nums text-ink-muted">
+                <span className="text-[10.5px] tabular-nums text-ink-muted">
                   {meta.slaDays}d SLA
                 </span>
               </div>
-              <p className="mt-1 font-medium text-ink">{meta.title}</p>
+              <p className="mt-1 font-semibold text-ink">{meta.title}</p>
             </div>
           ))}
         </div>
@@ -253,21 +266,22 @@ export function WorkflowBoard({
   const completedCount = workflow.stages.filter(
     (s) => s.status === "COMPLETED" || s.status === "SKIPPED"
   ).length;
+  const pctComplete = Math.round((completedCount / 11) * 100);
   const actionsLocked = isVaultSealed || isCaseArchived || isCasePaused;
 
   return (
     <div className="space-y-5">
-      {/* Summary Header & 11-Segment Status Rail */}
-      <div className="rounded-xl border border-border bg-canvas/55 p-4 sm:p-5">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      {/* Summary Header & Interactive 11-Segment Status Rail */}
+      <div className="rounded-2xl border border-border bg-canvas/65 p-4 sm:p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <RollupBadge label={workflow.rollup_badge} />
-              <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+              <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
                 Stage {String(workflow.current_stage).padStart(2, "0")} / 11
               </span>
-              <span className="text-xs tabular-nums text-ink-muted">
-                · {completedCount} finished
+              <span className="text-xs font-medium tabular-nums text-ink-muted">
+                {completedCount} of 11 finished ({pctComplete}%)
               </span>
               {isVaultSealed && (
                 <Badge variant="dark" size="sm">
@@ -276,9 +290,11 @@ export function WorkflowBoard({
                 </Badge>
               )}
             </div>
-            <p className="text-xs text-ink-muted">
-              {getStageMeta(workflow.current_stage).title} —{" "}
-              {getStageMeta(workflow.current_stage).description}
+            <p className="text-xs leading-relaxed text-ink-muted">
+              <span className="font-semibold text-ink">
+                {getStageMeta(workflow.current_stage).title}
+              </span>{" "}
+              — {getStageMeta(workflow.current_stage).description}
             </p>
           </div>
 
@@ -286,37 +302,40 @@ export function WorkflowBoard({
             <Button
               variant="secondary"
               size="sm"
-              className="self-start sm:self-auto"
+              className="shrink-0 self-start sm:self-auto"
               onClick={() => setOverrideOpen(true)}
             >
-              <ShieldAlert strokeWidth={1.5} className="h-3.5 w-3.5 text-ink" />
+              <ShieldAlert strokeWidth={1.6} className="h-3.5 w-3.5 text-ink" />
               <span>Override stage</span>
             </Button>
           )}
         </div>
 
-        {/* 11-segment visual bar colored by exact stage state */}
+        {/* Interactive 11-segment visual bar */}
         <div
-          className="mt-4 grid grid-cols-11 gap-1"
-          aria-label="Workflow progress"
+          className="mt-4 grid grid-cols-11 gap-1.5"
+          aria-label="Workflow progress — click a stage to jump"
         >
           {workflow.stages.map((s) => (
-            <div
+            <button
               key={s.stage_no}
-              title={`Stage ${String(s.stage_no).padStart(2, "0")}: ${getStageMeta(s.stage_no).title} (${s.status})`}
+              type="button"
+              onClick={() => jumpToStage(s.stage_no)}
+              title={`Jump to Stage ${String(s.stage_no).padStart(2, "0")}: ${getStageMeta(s.stage_no).title} (${s.status})`}
+              aria-label={`Jump to Stage ${s.stage_no}: ${getStageMeta(s.stage_no).title}`}
               className={cn(
-                "h-1.5 rounded-full transition-colors duration-200",
+                "h-2 rounded-full transition-all duration-150 hover:opacity-85 cursor-pointer",
                 s.status === "COMPLETED"
                   ? "bg-emerald-600"
                   : s.status === "IN_PROGRESS"
                     ? isCasePaused
-                      ? "bg-amber-500"
-                      : "bg-gold"
+                      ? "bg-amber-500 ring-2 ring-amber-500/25"
+                      : "bg-gold ring-2 ring-gold/25"
                     : s.status === "SKIPPED"
                       ? "bg-amber-400"
                       : s.status === "OVERRIDDEN"
                         ? "bg-ink"
-                        : "bg-border"
+                        : "bg-border/90"
               )}
             />
           ))}
@@ -340,7 +359,7 @@ export function WorkflowBoard({
         />
       )}
 
-      {/* Action Error Feedback (Gatekeeper / Neutrality / Vault Lock) */}
+      {/* Action Error Feedback */}
       {actionError && (
         <AlertBanner
           variant={
@@ -372,7 +391,7 @@ export function WorkflowBoard({
               <button
                 type="button"
                 onClick={onNeedsDeclaration}
-                className="font-medium text-ink underline decoration-gold underline-offset-4 cursor-pointer"
+                className="font-semibold text-ink underline decoration-gold underline-offset-4 cursor-pointer"
               >
                 Open Arbitrator &amp; neutrality tab
               </button>
@@ -389,7 +408,7 @@ export function WorkflowBoard({
                       ?.requiredDocType ?? "EVIDENCE"
                   )
                 }
-                className="font-medium text-ink underline decoration-gold underline-offset-4 cursor-pointer"
+                className="font-semibold text-ink underline decoration-gold underline-offset-4 cursor-pointer"
               >
                 Upload required document
               </button>
@@ -403,7 +422,7 @@ export function WorkflowBoard({
         <div
           role="tablist"
           aria-label="Workflow view"
-          className="inline-flex rounded-full border border-border bg-canvas p-0.5 text-xs font-medium"
+          className="inline-flex rounded-full border border-border bg-canvas p-0.5 text-xs font-semibold"
         >
           {(
             [
@@ -431,7 +450,7 @@ export function WorkflowBoard({
                   <motion.span
                     layoutId="workflow-subtab-pill"
                     transition={{ duration: 0.2, ease: EASE_SLEEK }}
-                    className="absolute inset-0 rounded-full border border-gold/30 bg-surface shadow-xs"
+                    className="absolute inset-0 rounded-full border border-gold/35 bg-surface shadow-xs"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>
@@ -454,7 +473,7 @@ export function WorkflowBoard({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.18, ease: EASE_SLEEK }}
-            className="divide-y divide-border/80 overflow-hidden rounded-xl border border-border bg-surface"
+            className="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-surface shadow-soft"
           >
             {workflow.stages.map((stage) => {
               const meta = getStageMeta(stage.stage_no);
@@ -485,10 +504,14 @@ export function WorkflowBoard({
               return (
                 <li
                   key={stage.stage_no}
+                  id={`workflow-stage-${stage.stage_no}`}
                   className={cn(
                     "px-4 py-4 transition-colors sm:px-5",
-                    isInProgress && !isCasePaused && "bg-gold-soft/28",
-                    !isInProgress && "hover:bg-canvas/45"
+                    isInProgress && !isCasePaused
+                      ? "border-l-[3px] border-l-gold bg-gold-soft/30"
+                      : isInProgress && isCasePaused
+                        ? "border-l-[3px] border-l-amber-500 bg-amber-50/40"
+                        : "hover:bg-canvas/50"
                   )}
                 >
                   <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
@@ -497,7 +520,7 @@ export function WorkflowBoard({
                       <span
                         aria-hidden="true"
                         className={cn(
-                          "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] font-semibold tabular-nums",
+                          "mt-0.5 flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] font-semibold tabular-nums",
                           isCompleted
                             ? "border-emerald-600 bg-emerald-600 text-white"
                             : isInProgress
@@ -510,7 +533,7 @@ export function WorkflowBoard({
                         )}
                       >
                         {isCompleted ? (
-                          <Check strokeWidth={2.2} className="h-3.5 w-3.5" />
+                          <Check strokeWidth={2.3} className="h-3.5 w-3.5" />
                         ) : isSkipped ? (
                           <Minus strokeWidth={2} className="h-3.5 w-3.5" />
                         ) : (
@@ -520,7 +543,7 @@ export function WorkflowBoard({
 
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-ink">
+                          <span className="text-sm font-semibold text-ink">
                             {meta.title}
                           </span>
                           <StageStatusBadge status={stage.status} />
@@ -530,7 +553,7 @@ export function WorkflowBoard({
                             </Badge>
                           )}
                           {meta.optional && (
-                            <span className="text-[10px] font-medium text-ink-muted">
+                            <span className="rounded-md border border-border bg-canvas px-1.5 py-[1px] text-[10px] font-medium text-ink-muted">
                               Optional
                             </span>
                           )}
@@ -541,11 +564,11 @@ export function WorkflowBoard({
                         </p>
 
                         {/* Meta row: Required doc + Upload shortcut + Dates */}
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-ink-muted">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-[11px] text-ink-muted">
                           {meta.requiredDocLabel && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-2 py-0.5 text-[10.5px] font-medium text-ink">
                               <FileText
-                                strokeWidth={1.5}
+                                strokeWidth={1.6}
                                 className="h-3 w-3 text-gold-hover"
                               />
                               <span>Requires: {meta.requiredDocLabel}</span>
@@ -566,8 +589,9 @@ export function WorkflowBoard({
                                     meta.requiredDocType!
                                   )
                                 }
-                                className="inline-flex items-center gap-1 rounded-md border border-gold/35 bg-gold-soft/70 px-2 py-0.5 text-[10px] font-medium text-gold-hover transition-colors hover:bg-gold-soft cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-md border border-gold/40 bg-gold-soft/80 px-2 py-0.5 text-[10.5px] font-semibold text-gold-hover transition-colors hover:bg-gold hover:text-white cursor-pointer"
                               >
+                                <Upload strokeWidth={1.75} className="h-2.5 w-2.5" />
                                 <span>Upload {meta.requiredDocLabel}</span>
                               </button>
                             )}
@@ -602,19 +626,19 @@ export function WorkflowBoard({
 
                     {/* Right: Context-Aware Action Buttons */}
                     {(showStart || showComplete || showSkip08) && (
-                      <div className="flex shrink-0 flex-wrap items-center gap-2 pl-10 lg:pl-0">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 pl-11 lg:pl-0">
                         {showStart && (
                           <Button
                             variant="secondary"
                             size="sm"
                             loading={startingThis}
-                            loadingText="Starting..."
+                            loadingText="Starting…"
                             disabled={Boolean(busyStageKey) && !startingThis}
                             onClick={() =>
                               void handleStageAction(stage.stage_no, "start")
                             }
                           >
-                            <Play strokeWidth={1.5} className="h-3 w-3" />
+                            <Play strokeWidth={1.6} className="h-3 w-3" />
                             <span>Start</span>
                           </Button>
                         )}
@@ -623,14 +647,22 @@ export function WorkflowBoard({
                           <Button
                             size="sm"
                             loading={completingThis}
-                            loadingText="Completing..."
+                            loadingText="Completing…"
                             disabled={Boolean(busyStageKey) && !completingThis}
                             onClick={() =>
                               void handleStageAction(stage.stage_no, "complete")
                             }
                           >
-                            <Check strokeWidth={1.8} className="h-3.5 w-3.5" />
-                            <span>Mark complete</span>
+                            {stage.stage_no === 11 ? (
+                              <Lock strokeWidth={1.75} className="h-3.5 w-3.5" />
+                            ) : (
+                              <Check strokeWidth={1.9} className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {stage.stage_no === 11
+                                ? "Complete & seal Vault"
+                                : "Mark complete"}
+                            </span>
                           </Button>
                         )}
 
@@ -642,7 +674,7 @@ export function WorkflowBoard({
                             onClick={() => setSkipOpen(true)}
                           >
                             <SkipForward
-                              strokeWidth={1.5}
+                              strokeWidth={1.6}
                               className="h-3.5 w-3.5"
                             />
                             <span>Skip stage</span>
@@ -664,30 +696,30 @@ export function WorkflowBoard({
             transition={{ duration: 0.18, ease: EASE_SLEEK }}
           >
             {workflow.transitions.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border bg-canvas/50 px-5 py-10 text-center text-xs text-ink-muted">
+              <div className="rounded-2xl border border-dashed border-border bg-canvas/50 px-5 py-10 text-center text-xs text-ink-muted">
                 No transitions recorded yet.
               </div>
             ) : (
-              <ol className="divide-y divide-border/80 overflow-hidden rounded-xl border border-border bg-surface">
+              <ol className="divide-y divide-border/80 overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
                 {workflow.transitions.map((t) => (
                   <li
                     key={t.id}
-                    className="flex flex-col gap-2 px-4 py-3.5 text-xs sm:flex-row sm:items-start sm:justify-between sm:px-5"
+                    className="flex flex-col gap-2 px-4 py-3.5 text-xs transition-colors hover:bg-canvas/45 sm:flex-row sm:items-start sm:justify-between sm:px-5"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <StageActionBadge action={t.action} />
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-ink">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-ink">
                           {t.from_stage !== null
                             ? `S${String(t.from_stage).padStart(2, "0")}`
                             : "Init"}
                           <ArrowRight
-                            strokeWidth={1.5}
+                            strokeWidth={1.6}
                             className="h-3 w-3 text-ink-muted"
                           />
                           <span>S{String(t.to_stage).padStart(2, "0")}</span>
                         </span>
-                        <span className="text-[11px] text-ink-muted">
+                        <span className="font-medium text-ink">
                           {getStageMeta(t.to_stage).title}
                         </span>
                       </div>
@@ -698,11 +730,11 @@ export function WorkflowBoard({
 
                     <div className="shrink-0 text-left sm:text-right">
                       {t.actor_staff_code_snapshot && (
-                        <p className="font-mono text-[10px] font-medium text-ink">
+                        <p className="font-mono text-[10.5px] font-semibold text-ink">
                           {t.actor_staff_code_snapshot}
                         </p>
                       )}
-                      <p className="mt-0.5 text-[10px] tabular-nums text-ink-muted">
+                      <p className="mt-0.5 text-[10.5px] tabular-nums text-ink-muted">
                         {formatIST(t.created_at)}
                       </p>
                     </div>
@@ -714,7 +746,7 @@ export function WorkflowBoard({
         )}
       </AnimatePresence>
 
-      {/* Skip Stage 08 Modal (strict minLength=5 per schemas_6.py) */}
+      {/* Skip Stage 08 Modal (strict minLength=5) */}
       <ReasonModal
         open={skipOpen}
         onClose={() => setSkipOpen(false)}
@@ -730,7 +762,7 @@ export function WorkflowBoard({
         onConfirm={handleSkip08}
       />
 
-      {/* Super Admin Override Modal (strict minLength=10 per schemas_6.py) */}
+      {/* Super Admin Override Modal (strict minLength=10) */}
       <WorkflowOverrideModal
         open={overrideOpen}
         caseId={caseId}
