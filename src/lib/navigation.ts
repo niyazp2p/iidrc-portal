@@ -9,6 +9,7 @@ import {
   Receipt,
   Scale3DIcon,
   ScrollText,
+  Send,
   TableProperties,
   Truck,
   User2Icon,
@@ -27,6 +28,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   "review-queue": "Review Queue",
   new: "New Case",
   imports: "Bulk Cases",
+  "bulk-notices": "Bulk Notices",
   folders: "Folders",
   vendors: "Courier Vendors",
   vendor: "Vendor Portal",
@@ -146,6 +148,17 @@ export const DASHBOARD_NAV_ITEMS: NavItem[] = [
     ready: true,
   },
   {
+    id: "bulk-notices",
+    label: "Bulk Notices",
+    href: "/bulk-notices",
+    icon: Send,
+    group: "Operations",
+    description:
+      "Split bulk mail-merge PDFs, verify loan IDs, and dispatch stage notices",
+    anyPermission: ["notices:bulk:send"],
+    ready: true,
+  },
+  {
     id: "vendors",
     label: "Courier Vendors",
     href: "/vendors",
@@ -195,7 +208,8 @@ export const DASHBOARD_NAV_ITEMS: NavItem[] = [
     href: "/arbitrators",
     icon: Scale3DIcon,
     group: "Administration",
-    description: "Panel utilization, Section 12(1) disclosures, and assignment counts",
+    description:
+      "Panel utilization, Section 12(1) disclosures, and assignment counts",
     anyPermission: ["users:arbitrators:manage"],
     ready: true,
   },
@@ -241,6 +255,8 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   EMAIL_SEND: "Email notification",
   NOTICE_DISPATCH: "Notice dispatch",
   BULK_NOTICE_DISPATCH: "Bulk notice batch",
+  BULK_NOTICE_SPLIT: "Bulk PDF split & verify",
+  BULK_NOTICE_PDF_DISPATCH: "Bulk notice PDF dispatch",
   IMPORT_PARSE: "Spreadsheet validation",
   IMPORT_CONFIRM: "Case creation batch",
   ZIP_INGEST: "Document ZIP match",
@@ -311,7 +327,10 @@ export function getNavGroupsForUser(
 
 export function getBreadcrumbsForPath(pathname: string): BreadcrumbItem[] {
   const segments = pathname.split("/").filter(Boolean);
-  if (segments.length === 0 || (segments.length === 1 && segments[0] === "dashboard")) {
+  if (
+    segments.length === 0 ||
+    (segments.length === 1 && segments[0] === "dashboard")
+  ) {
     return [{ label: "Overview" }];
   }
 
@@ -327,6 +346,7 @@ export function getBreadcrumbsForPath(pathname: string): BreadcrumbItem[] {
       if (UUID_LIKE_RE.test(seg)) {
         const prev = segments[idx - 1];
         if (prev === "imports") label = "Import Batch";
+        else if (prev === "bulk-notices") label = "Notice Batch";
         else if (prev === "folders") label = "Bulk Folder";
         else if (prev === "cases") label = "Case Detail";
         else if (prev === "vendors") label = "Vendor Detail";
@@ -365,6 +385,8 @@ export function getPageTitleForPath(pathname: string): string {
   if (pathname === "/imports") return "Bulk Cases";
   if (pathname.startsWith("/imports/folders/")) return "Bulk Folder";
   if (pathname.startsWith("/imports/")) return "Import Batch";
+  if (pathname === "/bulk-notices") return "Bulk Notices";
+  if (pathname.startsWith("/bulk-notices/")) return "Notice Batch";
   const match = DASHBOARD_NAV_ITEMS.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
   );

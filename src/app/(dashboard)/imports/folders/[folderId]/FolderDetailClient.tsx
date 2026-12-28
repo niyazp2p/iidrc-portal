@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   RefreshCw,
+  Send,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -45,6 +46,7 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
   const canAssignCm = hasPermission("cases:assign:manager");
   const canAssignArb = hasPermission("cases:assign:arbitrator");
   const canAssignAny = canAssignCm || canAssignArb;
+  const canBulkNotices = hasPermission("notices:bulk:send");
 
   const [folder, setFolder] = useState<BulkCaseFolderDetailResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -235,6 +237,12 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
   const selectedArbOutsideList =
     Boolean(arbId) && !arbOptions.some((a) => a.user_id === arbId);
 
+  const bulkNoticesHref = `/bulk-notices?folderId=${encodeURIComponent(folder.id)}${
+    folder.client_org_id
+      ? `&orgId=${encodeURIComponent(folder.client_org_id)}`
+      : ""
+  }`;
+
   return (
     <div className="space-y-6">
       <div className="space-y-4">
@@ -309,6 +317,14 @@ export function FolderDetailClient({ folderId }: { folderId: string }) {
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Button>
                 </Link>
+                {canBulkNotices && (
+                  <Link href={bulkNoticesHref}>
+                    <Button variant="secondary" size="sm">
+                      <Send strokeWidth={1.5} className="h-3.5 w-3.5" />
+                      <span>Bulk Notice PDF</span>
+                    </Button>
+                  </Link>
+                )}
                 {canAssignAny && (
                   <Button size="sm" onClick={openAssignModal}>
                     <UserCheck className="h-3.5 w-3.5" />

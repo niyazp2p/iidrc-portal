@@ -361,6 +361,7 @@ export interface NoticeCreateRequest {
   body_preview: string;
   channels: NoticeChannel[];
   recipients?: string[];
+  vault_document_id?: string | null;
   external_post_ref?: string | null;
   courier?: CourierDispatchConfig | null;
 }
@@ -383,6 +384,7 @@ export interface NoticeResponse {
   subject_header: string;
   body_preview: string;
   channels: string[];
+  vault_document_id?: string | null;
   external_post_ref: string | null;
   created_at: string;
   deliveries: NoticeDeliveryResponse[];

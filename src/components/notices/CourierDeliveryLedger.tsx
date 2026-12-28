@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Download,
   FileCheck2,
+  FileText,
   Mail,
   MessageSquare,
   Send,
@@ -157,9 +158,21 @@ export function CourierDeliveryLedger({
                       {n.template_code} · Sent {formatIST(n.created_at)} IST
                     </p>
                   </div>
-                  <Badge variant="neutral" size="sm">
-                    Stage {String(n.stage_no).padStart(2, "0")}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {n.vault_document_id && onViewVaultDoc && (
+                      <button
+                        type="button"
+                        onClick={() => onViewVaultDoc(n.vault_document_id!)}
+                        className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold-soft/55 px-2.5 py-0.5 text-[10.5px] font-semibold text-ink transition-colors hover:bg-gold-soft cursor-pointer"
+                      >
+                        <FileText strokeWidth={1.5} className="h-3 w-3 text-gold-hover" />
+                        <span>View Notice PDF</span>
+                      </button>
+                    )}
+                    <Badge variant="neutral" size="sm">
+                      Stage {String(n.stage_no).padStart(2, "0")}
+                    </Badge>
+                  </div>
                 </div>
 
                 {/* 4-Column Status Strip */}
@@ -185,13 +198,22 @@ export function CourierDeliveryLedger({
                                   ? DISPATCH_STATUS_META[disp.status]?.label ?? disp.status
                                   : latest.status.replace("_", " ")}
                               </Badge>
-                              <p className="truncate text-[10.5px] text-ink-muted">
-                                {ch === "COURIER" && disp?.awb_number
-                                  ? `AWB: ${disp.awb_number}`
-                                  : latest.delivered_at
-                                  ? formatIST(latest.delivered_at)
-                                  : latest.recipient_address}
-                              </p>
+                              {latest.status === "FAILED" && latest.error_message ? (
+                                <p
+                                  title={latest.error_message}
+                                  className="truncate text-[10.5px] text-red-700"
+                                >
+                                  {latest.error_message}
+                                </p>
+                              ) : (
+                                <p className="truncate text-[10.5px] text-ink-muted">
+                                  {ch === "COURIER" && disp?.awb_number
+                                    ? `AWB: ${disp.awb_number}`
+                                    : latest.delivered_at
+                                    ? formatIST(latest.delivered_at)
+                                    : latest.recipient_address}
+                                </p>
+                              )}
                             </>
                           ) : (
                             <p className="text-[11px] text-ink-muted/60">Not sent</p>

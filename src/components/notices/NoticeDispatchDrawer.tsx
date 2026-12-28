@@ -96,7 +96,7 @@ export function NoticeDispatchDrawer({
   const [body, setBody] = useState("");
   const [recipientsText, setRecipientsText] = useState("");
 
-  // Courier config
+  // Shared Vault PDF & Courier config
   const [vendorId, setVendorId] = useState("");
   const [serviceMode, setServiceMode] = useState<CourierServiceMode>("PRIVATE");
   const [noticeDocId, setNoticeDocId] = useState("");
@@ -195,6 +195,7 @@ export function NoticeDispatchDrawer({
       body_preview: body.trim(),
       channels,
       recipients,
+      vault_document_id: noticeDocId || null,
     };
 
     if (courierSelected) {
@@ -325,6 +326,31 @@ export function NoticeDispatchDrawer({
           </div>
         </div>
 
+        {/* Vault Notice PDF Attachment (shared across Email, SMS/WA & Courier) */}
+        {vaultDocuments.length > 0 && (
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-ink">
+              Attach Vault Notice PDF (Email attachment, SMS/WA link &amp; Courier copy)
+            </label>
+            <select
+              value={noticeDocId}
+              onChange={(e) => setNoticeDocId(e.target.value)}
+              className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-xs text-ink outline-none focus:border-gold"
+            >
+              <option value="">None (message text only)</option>
+              {vaultDocuments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  [Stage {String(d.stage_no).padStart(2, "0")}] {d.doc_type} —{" "}
+                  {d.original_filename}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[10.5px] text-ink-muted">
+              Emails attach PDFs up to 15 MB directly and fall back to a time-limited signed link above 15 MB.
+            </p>
+          </div>
+        )}
+
         {/* Physical Courier Provider Selector */}
         {courierSelected && (
           <div className="space-y-3.5 rounded-2xl border border-gold/35 bg-gold-soft/35 p-4">
@@ -411,27 +437,6 @@ export function NoticeDispatchDrawer({
                 </select>
               </div>
             </div>
-
-            {vaultDocuments.length > 0 && (
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink">
-                  Attach Vault Notice PDF (for vendor printing)
-                </label>
-                <select
-                  value={noticeDocId}
-                  onChange={(e) => setNoticeDocId(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-xs text-ink outline-none focus:border-gold"
-                >
-                  <option value="">None (manifest only)</option>
-                  {vaultDocuments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      [Stage {String(d.stage_no).padStart(2, "0")}] {d.doc_type} —{" "}
-                      {d.original_filename}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <button
               type="button"
